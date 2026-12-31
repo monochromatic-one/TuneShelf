@@ -37,7 +37,8 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 @CapacitorPlugin(name = "Music", permissions = {
         @Permission(strings = { Manifest.permission.READ_MEDIA_AUDIO }, alias = "audio"),
-        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
+        @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "storage")
 })
 public class MusicPlugin extends Plugin {
     private static MusicPlugin instance;
@@ -88,10 +89,9 @@ public class MusicPlugin extends Plugin {
     @PluginMethod
     public void requestPermission(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33) {
-            requestPermissionForAlias("audio", call, "permCallback");
-            requestPermissionForAlias("notifications", call, "permCallback");
+            requestPermissionForAliases(new String[]{"audio", "notifications"}, call, "permCallback");
         } else {
-            requestPermissions(new String[]{ Manifest.permission.READ_EXTERNAL_STORAGE }, call, "permCallback");
+            requestPermissionForAlias("storage", call, "permCallback");
         }
     }
 
