@@ -1,0 +1,10 @@
+{
+  "appId": "dev.polychromatic.tuneshelf",
+  "appName": "TuneShelf",
+  "webDir": "www",
+  "backgroundColor": "#0b0b12",
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#0b0b12", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0b0b12" }
+  }
+}
