@@ -290,6 +290,12 @@ public class MusicPlugin extends Plugin {
                 // Track's own URI: loadThumbnail returns embedded art even
                 // for AAC downloads sharing the unknown-album id.
                 if (!t.optString("uri").isEmpty()) meta.setArtworkUri(Uri.parse(t.optString("uri")));
+                // Full-res embedded art for the starting track so the system
+                // media controls / lock screen don't use a tiny thumbnail.
+                if (i == index) {
+                    byte[] art = artworkBytes(getContext(), t.optString("albumId", "0"), t.optString("uri", ""));
+                    if (art != null) meta.setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                }
                 items.add(new MediaItem.Builder()
                         .setMediaId(t.optString("id"))
                         .setUri(t.optString("uri"))

@@ -86,16 +86,78 @@ public class PlaybackService extends MediaSessionService {
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) { onPlayerEvent(); }
             @Override public void onIsPlayingChanged(boolean isPlaying) {
-                if (!isPlaying) savePlaybackState();
+                if (!isPlaying) {
+                    savePlaybackState();
+                    // Media3 drops foreground state on pause, which lets
+                    // Android remove the notification. Re-assert it.
+                    handler.postDelayed(() -> {
+                        try {
+                            Notification n = buildNotification();
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                startForeground(NOTIFICATION_ID, n,
+                                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                            } else {
+                                startForeground(NOTIFICATION_ID, n);
+                            }
+                        } catch (Exception ignored) { }
+                    }, 300);
+                }
                 onPlayerEvent();
             }
             @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
                 savePlaybackState();
+                refreshCurrentArtwork();
                 onPlayerEvent();
             }
             @Override public void onShuffleModeEnabledChanged(boolean enabled) { onPlayerEvent(); }
             @Override public void onRepeatModeChanged(int mode) { onPlayerEvent(); }
         });
+    }
+
+    /** Give the current item full-res artworkData so system media UI stays sharp. */
+    private void refreshCurrentArtwork() {
+        try {
+            if (player == null) return;
+            MediaItem item = player.getCurrentMediaItem();
+            if (item == null || item.mediaMetadata.artworkData != null) return;
+            final int idx = player.getCurrentMediaItemIndex();
+            final String id = item.mediaId;
+            final Uri uri = item.mediaMetadata.artworkUri;
+            if (uri == null) return;
+            new Thread(() -> {
+                Bitmap bmp = null;
+                try {
+                    android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+                    mmr.setDataSource(this, uri);
+                    byte[] pic = mmr.getEmbeddedPicture();
+                    mmr.release();
+                    if (pic != null) bmp = BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                } catch (Exception ignored) { }
+                if (bmp == null) return;
+                int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (max > 1024) {
+                    float s = 1024f / max;
+                    bmp = Bitmap.createScaledBitmap(bmp,
+                            Math.round(bmp.getWidth() * s), Math.round(bmp.getHeight() * s), true);
+                }
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos);
+                final byte[] bytes = bos.toByteArray();
+                handler.post(() -> {
+                    try {
+                        if (player == null || idx >= player.getMediaItemCount()) return;
+                        MediaItem cur = player.getMediaItemAt(idx);
+                        if (!cur.mediaId.equals(id)) return;
+                        MediaMetadata md = cur.mediaMetadata.buildUpon()
+                                .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                                .build();
+                        player.replaceMediaItem(idx, cur.buildUpon().setMediaMetadata(md).build());
+                        lastArt = null; lastArtId = "";
+                        updateNotification();
+                    } catch (Exception ignored) { }
+                });
+            }).start();
+        } catch (Exception ignored) { }
     }
 
     private void onPlayerEvent() {
@@ -223,6 +285,7 @@ public class PlaybackService extends MediaSessionService {
         player.prepare();
         player.play();
         sp.edit().putInt("curIndex", target).apply();
+        refreshCurrentArtwork();
         updateNotification();
     }
 
