@@ -1,0 +1,240 @@
+package dev.polychromatic.tuneshelf;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Size;
+import android.view.View;
+import android.widget.RemoteViews;
+
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+
+public class TuneShelfWidget extends AppWidgetProvider {
+    public static final String ACTION_TOGGLE = "dev.polychromatic.tuneshelf.WIDGET_TOGGLE";
+    public static final String ACTION_NEXT = "dev.polychromatic.tuneshelf.WIDGET_NEXT";
+    public static final String ACTION_PREV = "dev.polychromatic.tuneshelf.WIDGET_PREV";
+    public static final String ACTION_SHUFFLE = "dev.polychromatic.tuneshelf.WIDGET_SHUFFLE";
+    public static final String ACTION_REPEAT = "dev.polychromatic.tuneshelf.WIDGET_REPEAT";
+    static final String PREFS = "tuneshelf_widget";
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        for (int id : ids) updateWidget(context, manager, id);
+    }
+
+    @Override
+    public void onDeleted(Context context, int[] ids) {
+        SharedPreferences.Editor e = prefs(context).edit();
+        for (int id : ids) {
+            e.remove("color_" + id).remove("opacity_" + id).remove("matchDark_" + id);
+        }
+        e.apply();
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        String action = intent.getAction();
+        if (action == null || !action.startsWith("dev.polychromatic.tuneshelf.WIDGET_")) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            PlaybackService svc = PlaybackService.instance;
+            if (svc == null || svc.player == null) {
+                Intent open = new Intent(context, MainActivity.class);
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(open);
+                return;
+            }
+            ExoPlayer p = svc.player;
+            switch (action) {
+                case ACTION_TOGGLE:
+                    if (p.isPlaying()) p.pause(); else p.play();
+                    break;
+                case ACTION_NEXT: p.seekToNextMediaItem(); break;
+                case ACTION_PREV:
+                    if (p.getCurrentPosition() > 3000) p.seekTo(0);
+                    else p.seekToPreviousMediaItem();
+                    break;
+                case ACTION_SHUFFLE: p.setShuffleModeEnabled(!p.getShuffleModeEnabled()); break;
+                case ACTION_REPEAT: p.setRepeatMode((p.getRepeatMode() + 1) % 3); break;
+            }
+            MusicPlugin.emitState();
+            refreshFromPlayer(context);
+        });
+    }
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Snapshot player state into prefs + artwork file, then redraw all widgets. Main thread only. */
+    public static void refreshFromPlayer(Context context) {
+        try {
+            SharedPreferences.Editor e = prefs(context).edit();
+            PlaybackService svc = PlaybackService.instance;
+            ExoPlayer p = svc != null ? svc.player : null;
+            if (p == null || p.getCurrentMediaItem() == null) {
+                e.putString("title", "TuneShelf").putString("artist", "Not playing")
+                 .putBoolean("playing", false);
+                for (int i = 0; i < 3; i++) e.putString("row" + i, "").putString("row" + i + "a", "");
+            } else {
+                MediaMetadata md = p.getCurrentMediaItem().mediaMetadata;
+                e.putString("title", str(md.title, "Unknown"))
+                 .putString("artist", str(md.artist, ""))
+                 .putBoolean("playing", p.isPlaying())
+                 .putBoolean("shuffle", p.getShuffleModeEnabled())
+                 .putInt("repeat", p.getRepeatMode());
+                int cur = p.getCurrentMediaItemIndex();
+                for (int i = 0; i < 3; i++) {
+                    int idx = cur + i;
+                    if (idx < p.getMediaItemCount()) {
+                        MediaMetadata m = p.getMediaItemAt(idx).mediaMetadata;
+                        e.putString("row" + i, str(m.title, ""));
+                        e.putString("row" + i + "a", str(m.artist, ""));
+                    } else {
+                        e.putString("row" + i, "").putString("row" + i + "a", "");
+                    }
+                }
+                saveArtwork(context, md);
+            }
+            e.apply();
+        } catch (Exception ignored) {}
+        updateAll(context);
+    }
+
+    private static String str(CharSequence cs, String fallback) {
+        return cs != null && cs.length() > 0 ? cs.toString() : fallback;
+    }
+
+    private static void saveArtwork(Context context, MediaMetadata md) {
+        try {
+            Bitmap bmp = null;
+            if (md.artworkData != null && md.artworkData.length > 0) {
+                bmp = BitmapFactory.decodeByteArray(md.artworkData, 0, md.artworkData.length);
+            } else if (md.artworkUri != null) {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    bmp = context.getContentResolver().loadThumbnail(md.artworkUri, new Size(256, 256), null);
+                } else {
+                    try (InputStream in = context.getContentResolver().openInputStream(md.artworkUri)) {
+                        if (in != null) bmp = BitmapFactory.decodeStream(in);
+                    }
+                }
+            }
+            File f = new File(context.getFilesDir(), "widget_art.png");
+            if (bmp == null) { f.delete(); return; }
+            Bitmap scaled = Bitmap.createScaledBitmap(bmp, 192, 192, true);
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                scaled.compress(Bitmap.CompressFormat.PNG, 90, out);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static void updateAll(Context context) {
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(context);
+            int[] ids = mgr.getAppWidgetIds(new ComponentName(context, TuneShelfWidget.class));
+            for (int id : ids) updateWidget(context, mgr, id);
+        } catch (Exception ignored) {}
+    }
+
+    static void updateWidget(Context context, AppWidgetManager mgr, int id) {
+        SharedPreferences sp = prefs(context);
+        boolean white = sp.getBoolean("color_" + id, false); // false=black, true=white
+        int opacity = sp.getInt("opacity_" + id, 20);
+        boolean matchDark = sp.getBoolean("matchDark_" + id, false);
+        if (matchDark) {
+            int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            white = night != Configuration.UI_MODE_NIGHT_YES;
+        }
+        RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget_tuneshelf);
+        int alpha = Math.round(255f * Math.max(0, Math.min(100, opacity)) / 100f);
+        rv.setImageViewBitmap(R.id.widget_bg, roundedBg(white ? Color.WHITE : Color.BLACK, alpha));
+        int text = white ? Color.parseColor("#222222") : Color.WHITE;
+        String sfx = white ? "_dark" : "";
+
+        rv.setTextViewText(R.id.widget_title, sp.getString("title", "TuneShelf"));
+        rv.setTextViewText(R.id.widget_artist, sp.getString("artist", "Not playing"));
+        for (int viewId : new int[]{R.id.widget_title, R.id.widget_artist,
+                R.id.widget_row0, R.id.widget_row0a, R.id.widget_row1, R.id.widget_row1a,
+                R.id.widget_row2, R.id.widget_row2a}) {
+            rv.setTextColor(viewId, text);
+        }
+        int[] rows = {R.id.widget_row0, R.id.widget_row1, R.id.widget_row2};
+        int[] rowAs = {R.id.widget_row0a, R.id.widget_row1a, R.id.widget_row2a};
+        for (int i = 0; i < 3; i++) {
+            String t = sp.getString("row" + i, "");
+            rv.setTextViewText(rows[i], t);
+            rv.setTextViewText(rowAs[i], sp.getString("row" + i + "a", ""));
+            rv.setViewVisibility(rows[i], t.isEmpty() ? View.GONE : View.VISIBLE);
+            rv.setViewVisibility(rowAs[i], t.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
+        Bitmap art = null;
+        try {
+            File f = new File(context.getFilesDir(), "widget_art.png");
+            if (f.exists()) art = BitmapFactory.decodeFile(f.getAbsolutePath());
+        } catch (Exception ignored) {}
+        if (art != null) rv.setImageViewBitmap(R.id.widget_art, art);
+        else rv.setImageViewResource(R.id.widget_art, resId(context, "ic_widget_note" + sfx));
+
+        boolean playing = sp.getBoolean("playing", false);
+        rv.setImageViewResource(R.id.widget_toggle, resId(context, (playing ? "ic_widget_pause" : "ic_widget_play") + sfx));
+        rv.setImageViewResource(R.id.widget_prev, resId(context, "ic_widget_prev" + sfx));
+        rv.setImageViewResource(R.id.widget_next, resId(context, "ic_widget_next" + sfx));
+        rv.setImageViewResource(R.id.widget_shuffle, resId(context, "ic_widget_shuffle" + sfx));
+        rv.setImageViewResource(R.id.widget_repeat, resId(context, "ic_widget_repeat" + sfx));
+        rv.setInt(R.id.widget_shuffle, "setImageAlpha", sp.getBoolean("shuffle", false) ? 255 : 150);
+        rv.setInt(R.id.widget_repeat, "setImageAlpha", sp.getInt("repeat", 0) > 0 ? 255 : 150);
+
+        rv.setOnClickPendingIntent(R.id.widget_toggle, actionIntent(context, ACTION_TOGGLE, 1));
+        rv.setOnClickPendingIntent(R.id.widget_next, actionIntent(context, ACTION_NEXT, 2));
+        rv.setOnClickPendingIntent(R.id.widget_prev, actionIntent(context, ACTION_PREV, 3));
+        rv.setOnClickPendingIntent(R.id.widget_shuffle, actionIntent(context, ACTION_SHUFFLE, 4));
+        rv.setOnClickPendingIntent(R.id.widget_repeat, actionIntent(context, ACTION_REPEAT, 5));
+        Intent open = new Intent(context, MainActivity.class);
+        PendingIntent openPi = PendingIntent.getActivity(context, 6, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        rv.setOnClickPendingIntent(R.id.widget_header, openPi);
+        mgr.updateAppWidget(id, rv);
+    }
+
+    private static int resId(Context c, String name) {
+        return c.getResources().getIdentifier(name, "drawable", c.getPackageName());
+    }
+
+    private static PendingIntent actionIntent(Context context, String action, int code) {
+        Intent i = new Intent(context, TuneShelfWidget.class).setAction(action);
+        return PendingIntent.getBroadcast(context, code, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static Bitmap roundedBg(int color, int alpha) {
+        Bitmap b = Bitmap.createBitmap(600, 420, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(new RectF(0, 0, 600, 420), 48, 48, paint);
+        return b;
+    }
+}

@@ -43,19 +43,44 @@ public class PlaybackService extends MediaSessionService {
                 .setSessionActivity(pi)
                 .build();
         player.addListener(new Player.Listener() {
-            @Override public void onPlaybackStateChanged(int state) { MusicPlugin.emitState(); }
-            @Override public void onIsPlayingChanged(boolean isPlaying) { MusicPlugin.emitState(); }
-            @Override public void onMediaItemTransition(@Nullable androidx.media3.common.MediaItem item, int reason) { MusicPlugin.emitState(); }
-            @Override public void onShuffleModeEnabledChanged(boolean enabled) { MusicPlugin.emitState(); }
-            @Override public void onRepeatModeChanged(int mode) { MusicPlugin.emitState(); }
+            @Override public void onPlaybackStateChanged(int state) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
+            @Override public void onIsPlayingChanged(boolean isPlaying) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
+            @Override public void onMediaItemTransition(@Nullable androidx.media3.common.MediaItem item, int reason) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
+            @Override public void onShuffleModeEnabledChanged(boolean enabled) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
+            @Override public void onRepeatModeChanged(int mode) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
         });
+    }
+
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        // Satisfy startForegroundService() immediately; Media3 replaces this
+        // notification (same id 1001) with the real media notification on play.
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null && Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(new NotificationChannel(
+                    "playback", "Playback", NotificationManager.IMPORTANCE_LOW));
+        }
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, "playback")
+                : new Notification.Builder(this);
+        Notification n = b.setContentTitle("TuneShelf")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(1001, n);
+        }
+        return super.onStartCommand(intent, flags, startId);
     }
 
     public void setSleepTimer(long millis) {
         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
         sleepRunnable = null;
         if (millis > 0) {
-            sleepRunnable = () -> { if (player != null) player.pause(); MusicPlugin.emitState(); };
+            sleepRunnable = () -> { if (player != null) player.pause(); MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); };
             handler.postDelayed(sleepRunnable, millis);
         }
     }

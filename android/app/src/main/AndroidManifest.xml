@@ -33,6 +33,33 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:exported="true"
+            android:label="TuneShelf widget"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".TuneShelfWidget"
+            android:exported="true"
+            android:label="TuneShelf">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="dev.polychromatic.tuneshelf.WIDGET_TOGGLE" />
+                <action android:name="dev.polychromatic.tuneshelf.WIDGET_NEXT" />
+                <action android:name="dev.polychromatic.tuneshelf.WIDGET_PREV" />
+                <action android:name="dev.polychromatic.tuneshelf.WIDGET_SHUFFLE" />
+                <action android:name="dev.polychromatic.tuneshelf.WIDGET_REPEAT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tuneshelf_info" />
+        </receiver>
+
             <service
             android:name=".PlaybackService"
             android:exported="true"
