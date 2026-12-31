@@ -156,16 +156,22 @@ public class MusicPlugin extends Plugin {
     @PluginMethod
     public void getArtwork(PluginCall call) {
         String albumId = call.getString("albumId", "");
+        String trackUri = call.getString("uri", "");
         int size = call.getInt("size", 240);
         new Thread(() -> {
             JSObject o = new JSObject();
             try {
+                Bitmap bmp = null;
+                if (Build.VERSION.SDK_INT >= 29 && !trackUri.isEmpty()) {
+                    try { bmp = getContext().getContentResolver()
+                            .loadThumbnail(Uri.parse(trackUri), new Size(size, size), null); }
+                    catch (Exception ignored2) { }
+                }
                 Uri artUri = ContentUris.withAppendedId(
                         Uri.parse("content://media/external/audio/albumart"), Long.parseLong(albumId));
-                Bitmap bmp;
-                if (Build.VERSION.SDK_INT >= 29) {
+                if (bmp == null && Build.VERSION.SDK_INT >= 29) {
                     bmp = getContext().getContentResolver().loadThumbnail(artUri, new Size(size, size), null);
-                } else {
+                } else if (bmp == null) {
                     bmp = MediaStore.Images.Media.getBitmap(getContext().getContentResolver(), artUri);
                     if (bmp != null) bmp = Bitmap.createScaledBitmap(bmp, size, size, true);
                 }
@@ -216,13 +222,17 @@ public class MusicPlugin extends Plugin {
                         .setTitle(t.optString("title"))
                         .setArtist(t.optString("artist"))
                         .setAlbumTitle(t.optString("album"));
-                byte[] art = artworkBytes(getContext(), t.optString("albumId", "0"));
-                if (art != null) meta.setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                meta.setArtworkUri(ContentUris.withAppendedId(
+                        Uri.parse("content://media/external/audio/albumart"),
+                        t.optLong("albumId", 0)));
                 items.add(new MediaItem.Builder()
                         .setMediaId(t.optString("id"))
                         .setUri(t.optString("uri"))
                         .setMediaMetadata(meta.build())
                         .build());
+            }
+            for (int w = 0; w < 60 && PlaybackService.instance == null; w++) {
+                try { Thread.sleep(50); } catch (InterruptedException ignored) { }
             }
             getActivity().runOnUiThread(() -> {
                 PlaybackService s = PlaybackService.instance;

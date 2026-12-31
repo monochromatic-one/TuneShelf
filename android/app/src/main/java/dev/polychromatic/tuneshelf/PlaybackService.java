@@ -1,6 +1,11 @@
 package dev.polychromatic.tuneshelf;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,6 +58,26 @@ public class PlaybackService extends MediaSessionService {
             sleepRunnable = () -> { if (player != null) player.pause(); MusicPlugin.emitState(); };
             handler.postDelayed(sleepRunnable, millis);
         }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        // Must go foreground promptly or Android kills the app.
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null && nm.getNotificationChannel("playback") == null) {
+            nm.createNotificationChannel(new NotificationChannel(
+                    "playback", "Playback", NotificationManager.IMPORTANCE_LOW));
+        }
+        Notification n = new Notification.Builder(this, "playback")
+                .setContentTitle("TuneShelf")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(1, n);
+        }
+        return super.onStartCommand(intent, flags, startId);
     }
 
     @Nullable

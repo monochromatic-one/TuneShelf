@@ -330,13 +330,13 @@ function indexLibrary(){
 
 /* ---------- artwork (lazy, cached) ---------- */
 function artHTML(t,cls="art"){
-  return `<div class="${cls}" data-art="${esc(t.albumId)}">♪</div>`;
+  return `<div class="${cls}" data-art="${esc(t.albumId)}" data-uri="${esc(t.uri||"")}">♪</div>`;
 }
 async function loadArt(el){
   const id=el.dataset.art; if(!id||el.dataset.done)return; el.dataset.done=1;
   if(artCache.has(id)){const d=artCache.get(id); if(d)el.innerHTML=`<img src="${d}" alt="">`; return}
   let data=null;
-  if(isNative){ try{ data=(await Native.getArtwork({albumId:id,size:240})).data||null }catch(e){} }
+  if(isNative){ try{ data=(await Native.getArtwork({albumId:id,uri:el.dataset.uri,size:240})).data||null }catch(e){} }
   else if(window.__previewArt) data=window.__previewArt(id);
   artCache.set(id,data);
   if(data) el.innerHTML=`<img src="${data}" alt="">`;
@@ -579,7 +579,7 @@ function updatePlayerUI(){ if(typeof saveSession==="function")saveSession();
   document.querySelectorAll("[data-np-artist]").forEach(b=>b.addEventListener("click",()=>openArtist(b.dataset.npArtist)));
   const na=$("#np-art"); na.dataset.art=t.albumId; na.dataset.done=""; na.innerHTML="♪";
   // bigger artwork for now-playing
-  if(isNative){ Native.getArtwork({albumId:t.albumId,size:640}).then(r=>{if(r.data&&byId.get(currentId)===t)na.innerHTML=`<img src="${r.data}" alt="">`}).catch(()=>{}) }
+  if(isNative){ Native.getArtwork({albumId:t.albumId,uri:t.uri,size:640}).then(r=>{if(r.data&&byId.get(currentId)===t)na.innerHTML=`<img src="${r.data}" alt="">`}).catch(()=>{}) }
   else loadArt(na);
   $("#np-toggle").innerHTML=playing?PAUSE_SVG:PLAY_SVG;
   $("#np-shuffle").classList.toggle("on",shuffle);
