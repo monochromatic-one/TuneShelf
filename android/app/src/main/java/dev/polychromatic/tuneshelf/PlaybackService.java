@@ -73,6 +73,14 @@ public class PlaybackService extends MediaSessionService {
                     public ListenableFuture<SessionResult> onCustomCommand(
                             MediaSession session, MediaSession.ControllerInfo controller,
                             SessionCommand customCommand, android.os.Bundle args) {
+                        if ("SHUFFLE".equals(customCommand.customAction)) {
+                            if (player != null) {
+                                player.setShuffleModeEnabled(!player.getShuffleModeEnabled());
+                                updateNotification();
+                            }
+                            return com.google.common.util.concurrent.Futures.immediateFuture(
+                                    new SessionResult(SessionResult.RESULT_SUCCESS));
+                        }
                         if ("FAV".equals(customCommand.customAction)) {
                             Intent i = new Intent(PlaybackService.this, TuneShelfWidget.class)
                                     .setAction(TuneShelfWidget.ACTION_FAV);
@@ -337,7 +345,12 @@ public class PlaybackService extends MediaSessionService {
                         .setIconResId(fav ? R.drawable.ic_widget_fav : R.drawable.ic_widget_fav_outline)
                         .setDisplayName(fav ? "Remove favourite" : "Add favourite")
                         .build();
-                session.setCustomLayout(java.util.Collections.singletonList(favBtn));
+                CommandButton shuffleBtn = new CommandButton.Builder()
+                        .setSessionCommand(new SessionCommand("SHUFFLE", android.os.Bundle.EMPTY))
+                        .setIconResId(R.drawable.ic_widget_shuffle)
+                        .setDisplayName("Shuffle")
+                        .build();
+                session.setCustomLayout(java.util.Arrays.asList(shuffleBtn, favBtn));
             }
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification());
