@@ -8,16 +8,10 @@
     android:paddingEnd="8dp"
     android:paddingTop="6dp"
     android:paddingBottom="6dp">
-    <ImageView
-        android:id="@+id/widget_row_art"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
-        android:scaleType="centerCrop"
-        android:src="@drawable/ic_widget_note" />
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="2dp"
         android:layout_weight="1"
         android:orientation="vertical">
         <TextView

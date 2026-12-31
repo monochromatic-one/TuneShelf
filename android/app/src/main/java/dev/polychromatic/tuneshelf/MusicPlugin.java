@@ -383,22 +383,8 @@ public class MusicPlugin extends Plugin {
         int from = call.getInt("from", 0), to = call.getInt("to", 0);
         if (p != null && from >= 0 && to >= 0
                 && from < p.getMediaItemCount() && to < p.getMediaItemCount()) {
-            // Rebuild the timeline so the new order (and shuffle order)
-            // actually takes effect for what plays next.
-            java.util.List<MediaItem> items = new java.util.ArrayList<>();
-            for (int i = 0; i < p.getMediaItemCount(); i++) items.add(p.getMediaItemAt(i));
-            MediaItem moved = items.remove(from);
-            items.add(to, moved);
-            int cur = p.getCurrentMediaItemIndex();
-            String curId = p.getCurrentMediaItem() != null ? p.getCurrentMediaItem().mediaId : "";
-            for (int i = 0; i < items.size(); i++) {
-                if (items.get(i).mediaId.equals(curId)) { cur = i; break; }
-            }
-            long pos = p.getCurrentPosition();
-            boolean wasPlaying = p.isPlaying();
-            p.setMediaItems(items, cur, Math.max(0, pos));
-            p.prepare();
-            if (wasPlaying) p.play();
+            // Lightweight move: no timeline rebuild, no playback hiccup.
+            p.moveMediaItem(from, to);
         }
         call.resolve(stateObject()); emitState();    }); }
     @PluginMethod public void setShuffle(PluginCall call) { main(() -> {
