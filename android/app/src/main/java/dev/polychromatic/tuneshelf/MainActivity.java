@@ -21,5 +21,9 @@ public class MainActivity extends BridgeActivity {
         });
         registerPlugin(MusicPlugin.class);
         super.onCreate(savedInstanceState);
+        // Edge-to-edge: app content under transparent status/nav bars.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     }
 }
