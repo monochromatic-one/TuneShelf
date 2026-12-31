@@ -787,11 +787,18 @@ document.querySelectorAll("[data-drag]").forEach(h=>{
       const row=h.closest(".row"), panel=$("#queue-panel");
       const from=+h.dataset.drag; let to=from;
       const hgt=row.getBoundingClientRect().height;
-      const startY=e.clientY;
-      row.classList.add("dragging");panel.style.overflowY="hidden";
+      const startY=e.clientY;const startScroll=panel.scrollTop;let lastY=e.clientY,scrollDir=0,scrollRaf=null;
+      row.classList.add("dragging");
+      const autoScroll=()=>{if(!scrollDir){scrollRaf=null;return}
+        panel.scrollTop+=scrollDir*14;move({clientY:lastY});
+        scrollRaf=requestAnimationFrame(autoScroll)};
       row.style.position="relative";row.style.zIndex="5";
       const move=ev=>{
-        const dy=ev.clientY-startY;
+        lastY=ev.clientY;
+        const pr=panel.getBoundingClientRect();
+        scrollDir=ev.clientY<pr.top+70?-1:ev.clientY>pr.bottom-70?1:0;
+        if(scrollDir&&!scrollRaf)scrollRaf=requestAnimationFrame(autoScroll);
+        const dy=(ev.clientY-startY)+(panel.scrollTop-startScroll);
         row.style.transform=`translateY(${dy-(to-from)*hgt}px)`;
         const rows=[...panel.querySelectorAll("[data-q]")];
         const idx=rows.indexOf(row);
@@ -810,7 +817,7 @@ document.querySelectorAll("[data-drag]").forEach(h=>{
       };
       const up=async()=>{
         document.removeEventListener("pointermove",move);document.removeEventListener("pointerup",up);
-        panel.style.overflowY="";row.style.transition="transform .22s ease";row.style.transform="";
+        scrollDir=0;if(scrollRaf)cancelAnimationFrame(scrollRaf);row.style.transition="transform .22s ease";row.style.transform="";
         setTimeout(async()=>{
           if(to!==from){const [it]=queue.splice(from,1);queue.splice(to,0,it);
             if(isNative&&Native.moveInQueue)await Native.moveInQueue({from,to});}

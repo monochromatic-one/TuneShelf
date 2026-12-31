@@ -16,14 +16,15 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Build;
 import android.os.Handler;
+import android.net.Uri;
 import android.os.Looper;
 import android.util.Size;
-import android.view.View;
 import android.widget.RemoteViews;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
+import androidx.core.content.ContextCompat;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import java.io.File;
@@ -60,10 +61,22 @@ public class TuneShelfWidget extends AppWidgetProvider {
         if (action == null || !action.startsWith("dev.polychromatic.tuneshelf.WIDGET_")) return;
         new Handler(Looper.getMainLooper()).post(() -> {
             PlaybackService svc = PlaybackService.instance;
-            if (svc == null || svc.player == null) {
-                Intent open = new Intent(context, MainActivity.class);
-                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(open);
+            if (svc == null || svc.player == null || svc.player.getMediaItemCount() == 0) {
+                // Cold start: ask the service to rebuild the saved queue and
+                // play, instead of opening the app.
+                Intent restore = new Intent(context, PlaybackService.class)
+                        .setAction(PlaybackService.ACTION_RESTORE)
+                        .putExtra("restoreAction", action)
+                        .putExtra("offset", intent.getIntExtra("offset", 0))
+                        .putExtra("index", intent.getIntExtra("index", -1));
+                try {
+                    ContextCompat.startForegroundService(context, restore);
+                } catch (Exception e) {
+                    // Background FGS start refused: fall back to opening the app.
+                    Intent open = new Intent(context, MainActivity.class);
+                    open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(open);
+                }
                 return;
             }
             ExoPlayer p = svc.player;
@@ -79,8 +92,9 @@ public class TuneShelfWidget extends AppWidgetProvider {
                 case ACTION_SHUFFLE: p.setShuffleModeEnabled(!p.getShuffleModeEnabled()); break;
                 case ACTION_REPEAT: p.setRepeatMode((p.getRepeatMode() + 1) % 3); break;
                 case ACTION_JUMP: {
-                    int off = intent.getIntExtra("offset", 0);
-                    int target = prefs(context).getInt("curIndex", 0) + off;
+                    int index = intent.getIntExtra("index", -1);
+                    int target = index >= 0 ? index
+                            : prefs(context).getInt("curIndex", 0) + intent.getIntExtra("offset", 0);
                     if (target >= 0 && target < p.getMediaItemCount()) { p.seekTo(target, 0); p.play(); }
                     break;
                 }
@@ -101,9 +115,10 @@ public class TuneShelfWidget extends AppWidgetProvider {
             PlaybackService svc = PlaybackService.instance;
             ExoPlayer p = svc != null ? svc.player : null;
             if (p == null || p.getCurrentMediaItem() == null) {
-                e.putString("title", "TuneShelf").putString("artist", "Not playing")
-                 .putBoolean("playing", false);
-                for (int i = 0; i < 3; i++) e.putString("row" + i, "").putString("row" + i + "a", "");
+                e.putBoolean("playing", false);
+                if (!prefs(context).contains("queueJson")) {
+                    e.putString("title", "TuneShelf").putString("artist", "Not playing");
+                }
             } else {
                 MediaMetadata md = p.getCurrentMediaItem().mediaMetadata;
                 e.putString("title", str(md.title, "Unknown"))
@@ -111,17 +126,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
                  .putBoolean("playing", p.isPlaying())
                  .putBoolean("shuffle", p.getShuffleModeEnabled())
                  .putInt("repeat", p.getRepeatMode());
-                int cur = p.getCurrentMediaItemIndex(); e.putInt("curIndex", cur);
-                for (int i = 0; i < 3; i++) {
-                    int idx = cur + i;
-                    if (idx < p.getMediaItemCount()) {
-                        MediaMetadata m = p.getMediaItemAt(idx).mediaMetadata;
-                        e.putString("row" + i, str(m.title, ""));
-                        e.putString("row" + i + "a", str(m.artist, ""));
-                    } else {
-                        e.putString("row" + i, "").putString("row" + i + "a", "");
-                    }
-                }
+                e.putInt("curIndex", p.getCurrentMediaItemIndex());
                 saveArtwork(context, md);
             }
             e.apply();
@@ -161,6 +166,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
             AppWidgetManager mgr = AppWidgetManager.getInstance(context);
             int[] ids = mgr.getAppWidgetIds(new ComponentName(context, TuneShelfWidget.class));
             for (int id : ids) updateWidget(context, mgr, id);
+            if (ids.length > 0) mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
         } catch (Exception ignored) {}
     }
 
@@ -173,6 +179,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
             int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
             white = night != Configuration.UI_MODE_NIGHT_YES;
         }
+        sp.edit().putBoolean("listWhite", white).apply();
         RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget_tuneshelf);
         int alpha = Math.round(255f * Math.max(0, Math.min(100, opacity)) / 100f);
         rv.setImageViewBitmap(R.id.widget_bg, roundedBg(white ? Color.WHITE : Color.BLACK, alpha));
@@ -181,19 +188,8 @@ public class TuneShelfWidget extends AppWidgetProvider {
 
         rv.setTextViewText(R.id.widget_title, sp.getString("title", "TuneShelf"));
         rv.setTextViewText(R.id.widget_artist, sp.getString("artist", "Not playing"));
-        for (int viewId : new int[]{R.id.widget_title, R.id.widget_artist,
-                R.id.widget_row0, R.id.widget_row0a, R.id.widget_row1, R.id.widget_row1a,
-                R.id.widget_row2, R.id.widget_row2a}) {
+        for (int viewId : new int[]{R.id.widget_title, R.id.widget_artist, R.id.widget_empty}) {
             rv.setTextColor(viewId, text);
-        }
-        int[] rows = {R.id.widget_row0, R.id.widget_row1, R.id.widget_row2};
-        int[] rowAs = {R.id.widget_row0a, R.id.widget_row1a, R.id.widget_row2a};
-        for (int i = 0; i < 3; i++) {
-            String t = sp.getString("row" + i, "");
-            rv.setTextViewText(rows[i], t);
-            rv.setTextViewText(rowAs[i], sp.getString("row" + i + "a", ""));
-            rv.setViewVisibility(rows[i], t.isEmpty() ? View.GONE : View.VISIBLE);
-            rv.setViewVisibility(rowAs[i], t.isEmpty() ? View.GONE : View.VISIBLE);
         }
 
         Bitmap art = null;
@@ -222,14 +218,17 @@ public class TuneShelfWidget extends AppWidgetProvider {
         PendingIntent openPi = PendingIntent.getActivity(context, 6, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.widget_header, openPi);
-        for (int i = 0; i < 3; i++) {
-            Intent jump = new Intent(context, TuneShelfWidget.class).setAction(ACTION_JUMP).putExtra("offset", i);
-            PendingIntent jumpPi = PendingIntent.getBroadcast(context, 10 + i, jump,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            rv.setOnClickPendingIntent(rows[i], jumpPi);
-            rv.setOnClickPendingIntent(rowAs[i], jumpPi);
-        }
+        Intent listIntent = new Intent(context, WidgetQueueService.class);
+        listIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        listIntent.setData(Uri.parse(listIntent.toUri(Intent.URI_INTENT_SCHEME)));
+        rv.setRemoteAdapter(R.id.widget_list, listIntent);
+        rv.setEmptyView(R.id.widget_list, R.id.widget_empty);
+        Intent jumpTemplate = new Intent(context, TuneShelfWidget.class).setAction(ACTION_JUMP);
+        PendingIntent templatePi = PendingIntent.getBroadcast(context, 20, jumpTemplate,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+        rv.setPendingIntentTemplate(R.id.widget_list, templatePi);
         mgr.updateAppWidget(id, rv);
+        mgr.notifyAppWidgetViewDataChanged(id, R.id.widget_list);
     }
 
     private static int resId(Context c, String name) {

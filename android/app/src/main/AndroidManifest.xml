@@ -61,6 +61,11 @@
                 android:resource="@xml/widget_tuneshelf_info" />
         </receiver>
 
+        <service
+            android:name=".WidgetQueueService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
             <service
             android:name=".PlaybackService"
             android:exported="true"

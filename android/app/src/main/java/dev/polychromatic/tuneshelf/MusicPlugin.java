@@ -218,6 +218,29 @@ public class MusicPlugin extends Plugin {
         if (arr == null) { call.reject("no-tracks"); return; }
         ensureService();
         new Thread(() -> {
+            // Persist the queue so the widget/notification can cold-start
+            // playback without opening the app first.
+            try {
+                JSONArray saved = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject t = arr.optJSONObject(i);
+                    if (t == null) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("id", t.optString("id"));
+                    o.put("title", t.optString("title"));
+                    o.put("artist", t.optString("artist"));
+                    o.put("album", t.optString("album"));
+                    o.put("albumId", t.optLong("albumId", 0));
+                    o.put("uri", t.optString("uri"));
+                    saved.put(o);
+                }
+                getContext().getSharedPreferences(TuneShelfWidget.PREFS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("queueJson", saved.toString())
+                        .putInt("curIndex", Math.max(0, Math.min(index, saved.length() - 1)))
+                        .putLong("position", 0)
+                        .commit();
+            } catch (Exception ignored) { }
             List<MediaItem> items = new ArrayList<>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject t = arr.optJSONObject(i);
