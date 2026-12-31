@@ -294,6 +294,8 @@ html:not([data-theme=light]) .logo-img{filter:invert(1)}
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">
 <span>Skip silence between tracks</span><button id="set-silence" class="seg" style="padding:6px 14px;border-radius:999px;background:var(--surface2);font-weight:700">Off</button></div></div>
 
+<div class="set-card"><h3>Floating avatar</h3><p>Your ScreenShelf companion. Drag, throw, tap for their move, long-press for the emote wheel.</p>
+<div class="seg" id="set-avatar"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
 <div class="set-card"><h3>Library folders</h3><p>Choose which folders TuneShelf scans. Turn off WhatsApp audios, recordings, anything that isn't music.</p>
 <button class="primary" id="set-folders" style="margin-top:10px">Choose folders</button></div>
 <div class="set-card"><h3>Backup</h3><p>Export your playlists and favourites to a file, or import them back after clearing app data.</p>
@@ -999,7 +1001,7 @@ $("#np-lyrics").addEventListener("click",()=>{lyricsOpen=false;$("#np-lyrics").s
 let lyricsTimer=null;
 async function lyricsSheet(){
   const t=byId.get(currentId);if(!t)return;
-  const body=$("#np-lyrics");body.innerHTML='<button id="lyrics-back" style="position:sticky;top:0;float:right;padding:6px 14px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button><div>Searching lyrics…</div>';lyricsFor=t.id;
+  const body=$("#np-lyrics");body.innerHTML='<button id="lyrics-back" style="position:sticky;top:8px;float:right;margin:0 4px 14px 14px;padding:8px 16px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button><div>Searching lyrics…</div>';lyricsFor=t.id;
   document.getElementById("lyrics-back").onclick=e=>{e.stopPropagation();$("#np-lyrics").click()};
   const cacheKey="tuneshelf-lyrics-"+t.id;
   let data=null;
@@ -1025,7 +1027,7 @@ async function lyricsSheet(){
       return m?{time:(+m[1])*60+(+m[2]),text:m[3]}:null;
     }).filter(Boolean);
     body.innerHTML=lines.map((l,i)=>`<div data-lyr="${i}" data-time="${l.time}" style="opacity:.45;transition:opacity .3s;cursor:pointer;padding:2px 0">${esc(l.text)||"&nbsp;"}</div>`).join("");
-    body.insertAdjacentHTML("afterbegin",'<button id="lyrics-back" style="position:sticky;top:0;float:right;padding:6px 14px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button>');
+    body.insertAdjacentHTML("afterbegin",'<button id="lyrics-back" style="position:sticky;top:8px;float:right;margin:0 4px 14px 14px;padding:8px 16px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button>');
     document.getElementById("lyrics-back").onclick=e=>{e.stopPropagation();$("#np-lyrics").click()};
     body.querySelectorAll("[data-lyr]").forEach(el=>el.onclick=async e=>{
       e.stopPropagation();
@@ -1046,7 +1048,7 @@ async function lyricsSheet(){
       }
     },500);
   }else{
-    body.innerHTML='<button id="lyrics-back" style="position:sticky;top:0;float:right;padding:6px 14px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button>'+data.plainLyrics.split("\n").map(l=>`<div>${esc(l)||"&nbsp;"}</div>`).join("");
+    body.innerHTML='<button id="lyrics-back" style="position:sticky;top:8px;float:right;margin:0 4px 14px 14px;padding:8px 16px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button>'+data.plainLyrics.split("\n").map(l=>`<div>${esc(l)||"&nbsp;"}</div>`).join("");
     document.getElementById("lyrics-back").onclick=e=>{e.stopPropagation();$("#np-lyrics").click()};
   }
 }
@@ -1259,5 +1261,172 @@ np.style.setProperty("--glow",`rgba(${r|0},${g|0},${b|0},.85)`);np.style.setProp
 img.complete?run():img.onload=run}
 new MutationObserver(glow).observe(art,{childList:true});glow();})();
 </script>
-<script>document.getElementById("np-repeat").addEventListener("click",function(){this.classList.remove("spin");void this.offsetWidth;this.classList.add("spin")});</script>
+<script>document.getElementById("np-repeat").addEventListener("click",function(){this.classList.remove("spin");void this.offsetWidth;this.classList.add("spin")});// Floating avatar + emote wheel (ported from ScreenShelf)
+const AVATARS=[
+ ["robin","Nico Robin","Cien Fleur! 🌸"],["luffy","Luffy","Shishishi! So full! 🍖"],
+ ["naruto","Naruto","Believe it! 🍥"],["itachi","Itachi","Tsukuyomi. 👁️"],
+ ["gojo","Gojo","Nah, I would win. 🕶️"],["power","Power","Powy! 🩸"],
+ ["rem","Rem","Subaru-kun! 💙"],["mai","Mai","Pew! 👉"],
+ ["chika","Chika","Chika dance! 💃"],["lucy","Lucy","Take me to the moon. 🌙"],
+ ["shinchan","Shinchan","Buri buri! 🍑"],["saitama","Saitama","OK. 👊"]];
+let avatarOn=localStorage.getItem("tuneshelf-avatar")!=="0";
+let avatarId=localStorage.getItem("tuneshelf-avatar-id")||"robin";
+const avSrc=id=>"assets/"+id+".webp";
+function avatarEl(){
+  let el=document.getElementById("float-avatar");
+  if(!el){
+    el=document.createElement("div");el.id="float-avatar";
+    el.style.cssText="position:fixed;left:0;top:0;width:66px;height:74px;z-index:65;touch-action:none;cursor:grab;will-change:transform";
+    el.innerHTML=`<img alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))">`;
+    document.body.appendChild(el);
+    const bub=document.createElement("div");bub.id="float-bubble";
+    bub.style.cssText="position:fixed;left:0;top:0;z-index:66;max-width:170px;padding:7px 11px;border-radius:14px;background:var(--surface);color:var(--text);font-size:13px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s";
+    document.body.appendChild(bub);
+    let x=innerWidth-90,y=innerHeight-220,vx=0,vy=0,drag=null,lp=null,moved=false;
+    const place=()=>{el.style.transform=`translate(${x}px,${y}px)`};
+    place();
+    el.addEventListener("pointerdown",e=>{
+      drag={dx:e.clientX-x,dy:e.clientY-y,lx:e.clientX,ly:e.clientY,t:Date.now()};moved=false;vx=vy=0;
+      lp=setTimeout(()=>{if(!moved){drag=null;openAvatarWheel()}},480);
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener("pointermove",e=>{
+      if(!drag)return;
+      const nx=e.clientX-drag.dx,ny=e.clientY-drag.dy;
+      if(Math.abs(nx-x)+Math.abs(ny-y)>6){moved=true;clearTimeout(lp)}
+      vx=e.clientX-drag.lx;vy=e.clientY-drag.ly;drag.lx=e.clientX;drag.ly=e.clientY;
+      x=Math.max(0,Math.min(innerWidth-66,nx));y=Math.max(0,Math.min(innerHeight-74,ny));place();
+    });
+    el.addEventListener("pointerup",()=>{
+      clearTimeout(lp);
+      if(!drag)return;drag=null;
+      if(!moved){ // tap = signature phrase
+        const a=AVATARS.find(v=>v[0]===avatarId)||AVATARS[0];
+        bub.textContent=a[2];
+        bub.style.transform=`translate(${Math.max(8,Math.min(innerWidth-180,x-40))}px,${Math.max(8,y-44)}px)`;
+        bub.style.opacity=1;setTimeout(()=>bub.style.opacity=0,1600);
+        playSprite(avatarId);
+        el.animate([{transform:`translate(${x}px,${y}px) scale(1)`},{transform:`translate(${x}px,${y-14}px) scale(1.08)`},{transform:`translate(${x}px,${y}px) scale(1)`}],{duration:450,easing:"ease-out"});
+        return;
+      }
+      const step=()=>{ // throw physics
+        x+=vx;y+=vy;vx*=.94;vy*=.94;
+        if(x<0||x>innerWidth-66){vx*=-.7;x=Math.max(0,Math.min(innerWidth-66,x))}
+        if(y<0||y>innerHeight-74){vy*=-.7;y=Math.max(0,Math.min(innerHeight-74,y))}
+        place();
+        if(Math.abs(vx)+Math.abs(vy)>.4)requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  el.querySelector("img").src=avSrc(avatarId);
+  el.style.display=avatarOn?"block":"none";
+  return el;
+}
+function openAvatarWheel(){
+  document.getElementById("avatar-wheel")?.remove();
+  const wrap=document.createElement("div");wrap.id="avatar-wheel";
+  wrap.style.cssText="position:fixed;inset:0;z-index:80;background:rgba(8,8,14,.55);backdrop-filter:blur(3px);display:grid;place-items:center";
+  const size=Math.min(innerWidth*.82,370);
+  wrap.innerHTML=`<div id="wheel" style="position:relative;width:${size}px;height:${size}px;border-radius:50%;touch-action:none">
+    <div style="position:absolute;inset:13%;border-radius:50%;background:rgba(255,255,255,.06)"></div>
+    <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:34%;text-align:center;color:#fff;pointer-events:none">
+      <b style="display:block;font-size:17px">Pick avatar</b><span style="font-size:12px;opacity:.72;font-weight:600">spin · tap to choose</span></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const wheel=wrap.querySelector("#wheel");
+  let rot=0;
+  const items=AVATARS.map((a,i)=>{
+    const d=document.createElement("button");
+    d.style.cssText=`position:absolute;width:21.5%;aspect-ratio:1;margin:-10.75% 0 0 -10.75%;border-radius:50%;background:rgba(255,255,255,.07);${a[0]===avatarId?"outline:2px solid #fff;":""}`;
+    d.innerHTML=`<img src="${avSrc(a[0])}" alt="${a[1]}" style="width:100%;height:100%;object-fit:contain;pointer-events:none">`;
+    d.onclick=()=>{avatarId=a[0];localStorage.setItem("tuneshelf-avatar-id",avatarId);avatarEl();wrap.remove()};
+    wheel.appendChild(d);return d;
+  });
+  const layout=()=>items.forEach((d,i)=>{
+    const ang=(i/AVATARS.length)*Math.PI*2+rot-Math.PI/2;
+    d.style.left=(50+Math.cos(ang)*39)+"%";d.style.top=(50+Math.sin(ang)*39)+"%";
+  });
+  layout();
+  let dragA=null,vel=0,spun=false;
+  const angOf=e=>{const r=wheel.getBoundingClientRect();return Math.atan2(e.clientY-(r.top+r.height/2),e.clientX-(r.left+r.width/2))};
+  wheel.addEventListener("pointerdown",e=>{dragA=angOf(e);vel=0;spun=false});
+  wheel.addEventListener("pointermove",e=>{
+    if(dragA===null)return;
+    const a=angOf(e);let d=a-dragA;
+    if(d>Math.PI)d-=Math.PI*2;if(d<-Math.PI)d+=Math.PI*2;
+    if(Math.abs(d)>.02)spun=true;
+    rot+=d;vel=d;dragA=a;layout();
+  });
+  const end=()=>{
+    if(dragA===null)return;dragA=null;
+    if(spun){items.forEach(d=>d.style.pointerEvents="none");
+      const step=()=>{rot+=vel;vel*=.95;layout();
+        if(Math.abs(vel)>.002)requestAnimationFrame(step);
+        else items.forEach(d=>d.style.pointerEvents="")};
+      requestAnimationFrame(step);}
+  };
+  wheel.addEventListener("pointerup",end);
+  wrap.addEventListener("click",e=>{if(e.target===wrap)wrap.remove()});
+}
+const sheetSrc=id=>"sheets/"+id+".webp";
+const SHEETS={luffy:[5,4,"448/257"],naruto:[4,2,"411/280"],gojo:[6,4,"270/480"],power:[4,3,"422/612"],rem:[4,3,"361/709"],mai:[4,3,"400/431"],chika:[5,4,"340/429"],lucy:[7,3,"560/315"],shinchan:[4,3,"380/375"],saitama:[6,3,"360/368"]};
+function playSprite(id){
+  document.querySelectorAll(".sprite-layer").forEach(n=>n.remove());
+  if(id==="itachi"){
+    const layer=document.createElement("div");layer.className="sprite-layer";
+    layer.style.cssText="position:fixed;inset:0;z-index:67;pointer-events:none;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 50%,rgba(60,0,10,.25),rgba(5,0,8,.72) 75%)";
+    const img=document.createElement("img");img.src=avSrc("sharingan");
+    img.style.cssText="width:min(72vw,380px);filter:drop-shadow(0 0 42px rgba(220,30,40,.75));transition:transform 2.4s cubic-bezier(.16,.84,.3,1),opacity .45s;transform:scale(.55) rotate(0deg);opacity:0";
+    layer.appendChild(img);document.body.appendChild(layer);
+    requestAnimationFrame(()=>{img.style.opacity=1;img.style.transform="scale(1) rotate(720deg)"});
+    setTimeout(()=>img.style.opacity=0,2150);setTimeout(()=>layer.remove(),2650);
+    return true;
+  }
+  if(id==="robin"){
+    const layer=document.createElement("div");layer.className="sprite-layer";
+    layer.style.cssText="position:fixed;inset:0;z-index:67;pointer-events:none;overflow:hidden";
+    document.body.appendChild(layer);
+    for(let i=0;i<26;i++){
+      const img=document.createElement("img");img.src=avSrc("robin-arm");
+      const h=120+Math.random()*190;
+      img.style.cssText=`position:absolute;height:${h}px;left:${Math.random()*(innerWidth-40)-10}px;top:${Math.random()*(innerHeight-60)}px;transform-origin:50% 100%;opacity:0;${Math.random()<.5?"scale:-1 1;":""}`;
+      layer.appendChild(img);
+const rot=Math.random()*360;
+      img.animate([
+        {opacity:0,transform:`rotate(${rot}deg) scaleY(0) scaleX(.6)`},
+        {opacity:1,offset:.18},
+        {transform:`rotate(${rot+4}deg) scaleY(1.04) scaleX(1)`,offset:.32},
+        {transform:`rotate(${rot-3}deg) scaleY(1)`,offset:.55},
+        {opacity:1,transform:`rotate(${rot}deg) scaleY(1)`,offset:.78},
+        {opacity:0,transform:`rotate(${rot}deg) scaleY(.15) scaleX(.7)`}],
+        {duration:1900,delay:Math.random()*450,easing:"cubic-bezier(.2,.8,.3,1)",fill:"forwards"});
+    }
+    setTimeout(()=>layer.remove(),3200);
+    return true;
+  }
+  const s=SHEETS[id];if(!s)return false;
+  const [cols,rows,ratio]=s;
+  const layer=document.createElement("div");layer.className="sprite-layer";
+  layer.style.cssText="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:67;pointer-events:none;width:min(62vw,320px)";
+  const sp=document.createElement("div");
+  sp.style.cssText=`width:100%;aspect-ratio:${ratio};background-image:url(${sheetSrc(id)});background-size:${cols*100}% ${rows*100}%;background-repeat:no-repeat;filter:drop-shadow(0 18px 34px rgba(0,0,0,.55))`;
+  layer.appendChild(sp);document.body.appendChild(layer);
+  layer.animate([{transform:"translate(-50%,-50%) scale(.72)",opacity:0},{transform:"translate(-50%,-50%) scale(1.04)",opacity:1,offset:.12},{transform:"translate(-50%,-50%) scale(1)",opacity:1,offset:.2},{transform:"translate(-50%,-50%) scale(1.02)",opacity:1,offset:.82},{transform:"translate(-50%,-50%) scale(1.08)",opacity:0}],{duration:2650,easing:"ease"});
+  let f=0;const total=cols*rows;
+  const iv=setInterval(()=>{
+    f=(f+1)%total;
+    sp.style.backgroundPosition=`${cols>1?(f%cols)/(cols-1)*100:0}% ${rows>1?Math.floor(f/cols)/(rows-1)*100:0}%`;
+  },95);
+  setTimeout(()=>{clearInterval(iv);layer.remove()},2650);
+  return true;
+}
+avatarEl();
+document.querySelectorAll("#set-avatar button").forEach(b=>{
+  b.classList.toggle("on",(b.dataset.v==="1")===avatarOn);
+  b.onclick=()=>{avatarOn=b.dataset.v==="1";localStorage.setItem("tuneshelf-avatar",avatarOn?"1":"0");
+    document.querySelectorAll("#set-avatar button").forEach(x=>x.classList.toggle("on",x===b));avatarEl()};
+});
+
+</script>
 </body></html>

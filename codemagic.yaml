@@ -11,6 +11,7 @@ workflows:
         script: |
           pip install pillow
           python3 scripts/make-icons.py
+          python3 scripts/decode-avatar.py
       - name: Install dependencies
         script: npm install
       - name: Sync Capacitor
