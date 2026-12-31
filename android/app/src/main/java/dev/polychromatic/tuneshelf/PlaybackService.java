@@ -60,26 +60,6 @@ public class PlaybackService extends MediaSessionService {
         }
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        // Must go foreground promptly or Android kills the app.
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null && nm.getNotificationChannel("playback") == null) {
-            nm.createNotificationChannel(new NotificationChannel(
-                    "playback", "Playback", NotificationManager.IMPORTANCE_LOW));
-        }
-        Notification n = new Notification.Builder(this, "playback")
-                .setContentTitle("TuneShelf")
-                .setSmallIcon(android.R.drawable.ic_media_play)
-                .build();
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(1, n);
-        }
-        return super.onStartCommand(intent, flags, startId);
-    }
-
     @Nullable
     @Override
     public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {

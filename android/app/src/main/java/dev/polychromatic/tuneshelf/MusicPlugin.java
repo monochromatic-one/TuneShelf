@@ -270,7 +270,7 @@ public class MusicPlugin extends Plugin {
         call.resolve(stateObject());    }); }
     @PluginMethod public void seek(PluginCall call) { main(() -> {
         ExoPlayer p = player();
-        long pos = call.getLong("position", 0L);
+        long pos = (long) call.getDouble("position", 0.0);
         if (p != null) p.seekTo(pos);
         call.resolve(stateObject());    }); }
     @PluginMethod public void jumpTo(PluginCall call) { main(() -> {
@@ -328,7 +328,7 @@ public class MusicPlugin extends Plugin {
                 : mode == 2 ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF);
         call.resolve(stateObject()); emitState();    }); }
     @PluginMethod public void setSleepTimer(PluginCall call) { main(() -> {
-        long minutes = call.getLong("minutes", 0L);
+        long minutes = (long) call.getDouble("minutes", 0.0);
         ensureService();
         PlaybackService s = PlaybackService.instance;
         if (s != null) s.setSleepTimer(minutes * 60_000L);

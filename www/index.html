@@ -502,7 +502,7 @@ function render(){
 function bindMain(main){
   main.querySelector("[data-most]")?.addEventListener("click",()=>{view={type:"most"};render()});
   main.querySelector("[data-recent]")?.addEventListener("click",()=>{view={type:"recent"};render()});
-  main.querySelector("#btn-back")?.addEventListener("click",()=>{view={type:"tab"};render()});
+  main.querySelector("#btn-back")?.addEventListener("click",goBack);
   main.querySelector("[data-add-songs]")?.addEventListener("click",()=>addSongsSheet(view.id));
   main.querySelector("[data-play-all]")?.addEventListener("click",()=>{if(main._list?.length)playList(main._list,0,main._context)});
   main.querySelector("[data-shuffle-list]")?.addEventListener("click",()=>{
@@ -532,13 +532,15 @@ function bindMain(main){
   }));
   main.querySelectorAll("[data-playlist-more]").forEach(el=>el.addEventListener("click",e=>{e.stopPropagation();playlistSheet(el.dataset.playlistMore)}));
 }
-function openArtist(name){view={type:"artist",name};tab="artists";$("#np").classList.remove("open");render();$("#main").scrollTop=0}
+let returnToPlayer=false;
+function openArtist(name,fromPlayer){view={type:"artist",name};returnToPlayer=!!fromPlayer;if(!fromPlayer)tab="artists";$("#np").classList.remove("open");render();$("#main").scrollTop=0}
+function goBack(){if(returnToPlayer){returnToPlayer=false;view={type:"tab"};render();$("#np").classList.add("open")}else{view={type:"tab"};render()}}
 
 /* ---------- playback ---------- */
 async function playList(list,index,context){
   queue=[...list]; queueContext=context||"";
   const t=queue[index]; if(!t)return;
-  currentId=t.id; playing=true; position=0; duration=t.duration; pushRecent(t.id);
+  currentId=t.id; playing=true; window.__optimisticUntil=Date.now()+1800; position=0; duration=t.duration; pushRecent(t.id);
   updatePlayerUI(); render();
   if(isNative){
     try{ await Native.playQueue({tracks:queue.map(x=>({id:x.id,title:x.title,artist:x.artist,album:x.album,albumId:x.albumId,uri:x.uri})),index}); }
@@ -573,13 +575,13 @@ function updatePlayerUI(){ if(typeof saveSession==="function")saveSession();
   $("#mini-title").textContent=t.title;
   $("#mini-artist").textContent=t.artist;
   $("#mini-toggle").innerHTML=playing?PAUSE_SVG:PLAY_SVG;
-  const ma=$("#mini-art"); ma.dataset.art=t.albumId; ma.dataset.done=""; ma.innerHTML="♪"; loadArt(ma);
+  const ma=$("#mini-art"); ma.dataset.art=t.id; ma.dataset.album=t.albumId; ma.dataset.uri=t.uri||""; ma.dataset.done=""; ma.innerHTML="♪"; loadArt(ma);
   $("#np-title").textContent=t.title;
   const fb=$("#np-fav-btn"); if(fb){fb.classList.toggle("on",favourites.has(t.id))}
   $("#np-context").textContent=queueContext||"Now playing";
   $("#np-artist").innerHTML=splitArtists(t.artist).map(a=>`<button data-np-artist="${esc(a)}">${esc(a)}</button>`).join(", ");
-  document.querySelectorAll("[data-np-artist]").forEach(b=>b.addEventListener("click",()=>openArtist(b.dataset.npArtist)));
-  const na=$("#np-art"); na.dataset.art=t.albumId; na.dataset.done=""; na.innerHTML="♪";
+  document.querySelectorAll("[data-np-artist]").forEach(b=>b.addEventListener("click",()=>openArtist(b.dataset.npArtist,true)));
+  const na=$("#np-art"); na.dataset.art=t.id; na.dataset.album=t.albumId; na.dataset.uri=t.uri||""; na.dataset.done=""; const cached=artCache.get(t.id); na.innerHTML=cached?`<img src="${cached}" alt="">`:"♪";
   // bigger artwork for now-playing
   if(isNative){ Native.getArtwork({albumId:t.albumId,uri:t.uri,size:640}).then(r=>{if(r.data&&byId.get(currentId)===t)na.innerHTML=`<img src="${r.data}" alt="">`}).catch(()=>{}) }
   else loadArt(na);
@@ -608,7 +610,7 @@ function applyState(s,light){
   if(!s)return;
   const changed=s.trackId&&s.trackId!==currentId;
   if(s.trackId)currentId=s.trackId;
-  playing=!!s.playing; position=s.position||0; if(s.duration)duration=s.duration;
+  playing=s.playing?true:(Date.now()<(window.__optimisticUntil||0)?playing:false); position=s.position||0; if(s.duration)duration=s.duration;
   if(typeof s.shuffle==="boolean")shuffle=s.shuffle;
   if(typeof s.repeat==="number")repeat=s.repeat;
   if(changed||!light){updatePlayerUI();render()} else updateProgress();
@@ -835,6 +837,10 @@ $("#tabs").addEventListener("click",e=>{
 $("#btn-search").onclick=()=>{const s=$("#searchbar");s.classList.toggle("open");if(s.classList.contains("open"))$("#search-input").focus();else{query="";$("#search-input").value="";render()}};
 $("#search-input").addEventListener("input",e=>{query=e.target.value.trim();view={type:"tab"};render()});
 
+let miniDragY=null;const miniEl=$("#mini");
+miniEl.addEventListener("touchstart",e=>{miniDragY=e.touches[0].clientY},{passive:true});
+miniEl.addEventListener("touchmove",e=>{if(miniDragY==null)return;const dy=e.touches[0].clientY-miniDragY;if(dy<-40){miniDragY=null;$("#np").classList.add("open")}},{passive:true});
+miniEl.addEventListener("touchend",()=>miniDragY=null);
 $("#mini").addEventListener("click",e=>{if(!e.target.closest(".ctl"))$("#np").classList.add("open")});
 $("#mini-toggle").onclick=toggle; $("#mini-next").onclick=next; $("#mini-prev").onclick=prev;
 
@@ -886,7 +892,7 @@ if(window.Capacitor?.Plugins?.App){
   window.Capacitor.Plugins.App.addListener("backButton",()=>{
     if($("#sheet-wrap").classList.contains("open"))closeSheet();
     else if($("#np").classList.contains("open"))$("#np").classList.remove("open");
-    else if(view.type!=="tab"){view={type:"tab"};render()}
+    else if(view.type!=="tab"){goBack()}
     else window.Capacitor.Plugins.App.exitApp();
   });
 }
