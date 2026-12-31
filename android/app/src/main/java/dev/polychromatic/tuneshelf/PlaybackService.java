@@ -151,11 +151,7 @@ public class PlaybackService extends MediaSessionService {
                             .setTitle(t.optString("title"))
                             .setArtist(t.optString("artist"))
                             .setAlbumTitle(t.optString("album"));
-                    long albumId = t.optLong("albumId", 0);
-                    if (albumId > 0) {
-                        meta.setArtworkUri(ContentUris.withAppendedId(
-                                Uri.parse("content://media/external/audio/albumart"), albumId));
-                    }
+                    meta.setArtworkUri(Uri.parse(uri));
                     items.add(new MediaItem.Builder()
                             .setMediaId(t.optString("id"))
                             .setUri(uri)
@@ -245,7 +241,7 @@ public class PlaybackService extends MediaSessionService {
 
     // ---- Own media notification (Media3's never appeared on device) ----
 
-    private void updateNotification() {
+    public void updateNotification() {
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification());
@@ -318,10 +314,23 @@ public class PlaybackService extends MediaSessionService {
         b.addAction(new Notification.Action.Builder(
                 Icon.createWithResource(this, android.R.drawable.ic_media_next),
                 "Next", widgetAction(TuneShelfWidget.ACTION_NEXT, 23)).build());
+        boolean fav = false;
+        if (item != null) {
+            try {
+                org.json.JSONArray favIds = new org.json.JSONArray(prefs().getString("favIds", "[]"));
+                for (int i = 0; i < favIds.length(); i++) {
+                    if (item.mediaId.equals(favIds.optString(i))) { fav = true; break; }
+                }
+            } catch (Exception ignored) { }
+        }
+        b.addAction(new Notification.Action.Builder(
+                Icon.createWithResource(this, fav ? R.drawable.ic_widget_fav : R.drawable.ic_widget_fav_outline),
+                fav ? "Remove favourite" : "Add favourite",
+                widgetAction(TuneShelfWidget.ACTION_FAV, 24)).build());
         if (session != null) {
             b.setStyle(new Notification.MediaStyle()
                     .setMediaSession(session.getPlatformToken())
-                    .setShowActionsInCompactView(0, 1, 2));
+                    .setShowActionsInCompactView(0, 1, 2, 3));
         }
         return b.build();
     }

@@ -42,6 +42,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 })
 public class MusicPlugin extends Plugin {
     private static MusicPlugin instance;
+    private static Boolean lastSkipSilence = null;
 
     @Override
     public void load() { instance = this; }
@@ -249,9 +250,9 @@ public class MusicPlugin extends Plugin {
                         .setTitle(t.optString("title"))
                         .setArtist(t.optString("artist"))
                         .setAlbumTitle(t.optString("album"));
-                meta.setArtworkUri(ContentUris.withAppendedId(
-                        Uri.parse("content://media/external/audio/albumart"),
-                        t.optLong("albumId", 0)));
+                // Track's own URI: loadThumbnail returns embedded art even
+                // for AAC downloads sharing the unknown-album id.
+                if (!t.optString("uri").isEmpty()) meta.setArtworkUri(Uri.parse(t.optString("uri")));
                 items.add(new MediaItem.Builder()
                         .setMediaId(t.optString("id"))
                         .setUri(t.optString("uri"))
@@ -312,6 +313,7 @@ public class MusicPlugin extends Plugin {
                 MediaMetadata.Builder meta = new MediaMetadata.Builder()
                         .setTitle(t.optString("title")).setArtist(t.optString("artist"))
                         .setAlbumTitle(t.optString("album"));
+                if (!t.optString("uri").isEmpty()) meta.setArtworkUri(Uri.parse(t.optString("uri")));
                 byte[] art = artworkBytes(getContext(), t.optString("albumId", "0"));
                 if (art != null) meta.setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
                 MediaItem item = new MediaItem.Builder().setMediaId(t.optString("id"))
@@ -403,6 +405,27 @@ public class MusicPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void exportBackup(PluginCall call) {
+        String json = call.getString("json", "{}");
+        try {
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "backup");
+            dir.mkdirs();
+            java.io.File file = new java.io.File(dir, "tuneshelf-backup.json");
+            java.io.FileWriter w = new java.io.FileWriter(file);
+            w.write(json); w.close();
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                getContext(), getContext().getPackageName() + ".fileprovider", file);
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.putExtra(Intent.EXTRA_TITLE, "tuneshelf-backup.json");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(Intent.createChooser(intent, "Save TuneShelf backup"));
+            call.resolve();
+        } catch (Exception e) { call.reject("export-failed"); }
+    }
+
+    @PluginMethod
     public void setPlaybackSettings(PluginCall call) {
         float speed = call.getFloat("speed", 1f);
         boolean silence = call.getBoolean("skipSilence", false);
@@ -410,10 +433,31 @@ public class MusicPlugin extends Plugin {
         if (svc != null && svc.player != null) {
             getActivity().runOnUiThread(() -> {
                 svc.player.setPlaybackSpeed(speed);
-                svc.player.setSkipSilenceEnabled(silence);
+                if (lastSkipSilence == null || lastSkipSilence != silence) {
+                    svc.player.setSkipSilenceEnabled(silence);
+                    lastSkipSilence = silence;
+                }
             });
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setFavourites(PluginCall call) {
+        try {
+            JSONArray ids = call.getArray("ids");
+            getContext().getSharedPreferences(TuneShelfWidget.PREFS, Context.MODE_PRIVATE)
+                    .edit().putString("favIds", ids != null ? ids.toString() : "[]").apply();
+        } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    public static void notifyFavouriteToggle(String id, boolean favourite) {
+        if (instance == null) return;
+        com.getcapacitor.JSObject data = new com.getcapacitor.JSObject();
+        data.put("id", id);
+        data.put("favourite", favourite);
+        instance.notifyListeners("favouriteToggle", data);
     }
 
     @PluginMethod public void getState(PluginCall call) { main(() -> call.resolve(stateObject())); }

@@ -38,6 +38,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
     public static final String ACTION_SHUFFLE = "dev.polychromatic.tuneshelf.WIDGET_SHUFFLE";
     public static final String ACTION_REPEAT = "dev.polychromatic.tuneshelf.WIDGET_REPEAT";
     public static final String ACTION_JUMP = "dev.polychromatic.tuneshelf.WIDGET_JUMP";
+    public static final String ACTION_FAV = "dev.polychromatic.tuneshelf.WIDGET_FAV";
     static final String PREFS = "tuneshelf_widget";
 
     @Override
@@ -61,6 +62,36 @@ public class TuneShelfWidget extends AppWidgetProvider {
         if (action == null || !action.startsWith("dev.polychromatic.tuneshelf.WIDGET_")) return;
         new Handler(Looper.getMainLooper()).post(() -> {
             PlaybackService svc = PlaybackService.instance;
+            if (ACTION_FAV.equals(action)) {
+                String id = null;
+                if (svc != null && svc.player != null && svc.player.getCurrentMediaItem() != null) {
+                    id = svc.player.getCurrentMediaItem().mediaId;
+                } else {
+                    try {
+                        SharedPreferences sp = prefs(context);
+                        org.json.JSONArray q = new org.json.JSONArray(sp.getString("queueJson", "[]"));
+                        int cur = sp.getInt("curIndex", 0);
+                        if (cur >= 0 && cur < q.length()) id = q.getJSONObject(cur).optString("id");
+                    } catch (Exception ignored) { }
+                }
+                if (id != null && !id.isEmpty()) {
+                    try {
+                        SharedPreferences sp = prefs(context);
+                        org.json.JSONArray favIds = new org.json.JSONArray(sp.getString("favIds", "[]"));
+                        org.json.JSONArray out = new org.json.JSONArray();
+                        boolean wasFav = false;
+                        for (int i = 0; i < favIds.length(); i++) {
+                            String v = favIds.optString(i);
+                            if (id.equals(v)) wasFav = true; else out.put(v);
+                        }
+                        if (!wasFav) out.put(id);
+                        sp.edit().putString("favIds", out.toString()).apply();
+                        MusicPlugin.notifyFavouriteToggle(id, !wasFav);
+                    } catch (Exception ignored) { }
+                }
+                if (svc != null) svc.updateNotification();
+                return;
+            }
             if (svc == null || svc.player == null || svc.player.getMediaItemCount() == 0) {
                 // Cold start: ask the service to rebuild the saved queue and
                 // play, instead of opening the app.
