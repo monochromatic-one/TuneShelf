@@ -36,6 +36,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
     public static final String ACTION_PREV = "dev.polychromatic.tuneshelf.WIDGET_PREV";
     public static final String ACTION_SHUFFLE = "dev.polychromatic.tuneshelf.WIDGET_SHUFFLE";
     public static final String ACTION_REPEAT = "dev.polychromatic.tuneshelf.WIDGET_REPEAT";
+    public static final String ACTION_JUMP = "dev.polychromatic.tuneshelf.WIDGET_JUMP";
     static final String PREFS = "tuneshelf_widget";
 
     @Override
@@ -77,6 +78,12 @@ public class TuneShelfWidget extends AppWidgetProvider {
                     break;
                 case ACTION_SHUFFLE: p.setShuffleModeEnabled(!p.getShuffleModeEnabled()); break;
                 case ACTION_REPEAT: p.setRepeatMode((p.getRepeatMode() + 1) % 3); break;
+                case ACTION_JUMP: {
+                    int off = intent.getIntExtra("offset", 0);
+                    int target = prefs(context).getInt("curIndex", 0) + off;
+                    if (target >= 0 && target < p.getMediaItemCount()) { p.seekTo(target, 0); p.play(); }
+                    break;
+                }
             }
             MusicPlugin.emitState();
             refreshFromPlayer(context);
@@ -104,7 +111,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
                  .putBoolean("playing", p.isPlaying())
                  .putBoolean("shuffle", p.getShuffleModeEnabled())
                  .putInt("repeat", p.getRepeatMode());
-                int cur = p.getCurrentMediaItemIndex();
+                int cur = p.getCurrentMediaItemIndex(); e.putInt("curIndex", cur);
                 for (int i = 0; i < 3; i++) {
                     int idx = cur + i;
                     if (idx < p.getMediaItemCount()) {
@@ -215,6 +222,13 @@ public class TuneShelfWidget extends AppWidgetProvider {
         PendingIntent openPi = PendingIntent.getActivity(context, 6, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.widget_header, openPi);
+        for (int i = 0; i < 3; i++) {
+            Intent jump = new Intent(context, TuneShelfWidget.class).setAction(ACTION_JUMP).putExtra("offset", i);
+            PendingIntent jumpPi = PendingIntent.getBroadcast(context, 10 + i, jump,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            rv.setOnClickPendingIntent(rows[i], jumpPi);
+            rv.setOnClickPendingIntent(rowAs[i], jumpPi);
+        }
         mgr.updateAppWidget(id, rv);
     }
 

@@ -103,7 +103,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;heigh
 #queue-wrap.open #queue-panel{transform:none}
 #queue-panel h3{margin:6px 14px 4px;font-size:17px}
 #queue-panel .qsub{margin:0 14px 10px;color:var(--muted);font-size:13px}
-#queue-panel .row{padding:9px 12px;gap:10px}
+#queue-panel .row{padding:9px 12px;gap:10px;content-visibility:auto;contain-intrinsic-size:auto 64px}
 #queue-panel .row .dur{display:none}
 #queue-panel .row.playing .t{font-weight:700}
 #queue-panel .row.playing .art{outline:2px solid var(--accent);outline-offset:-2px}
@@ -412,10 +412,16 @@ function trackRow(t,list,context){
   const cur=t.id===currentId;
   return `<div class="row ${cur?"playing":""} ${selectMode&&selected.has(t.id)?"sel":""}" data-play="${esc(t.id)}">
     ${selectMode?`<span class="qcheck">${selected.has(t.id)?"✓":""}</span>`:""}${artHTML(t)}
-    <div class="meta"><div class="t">${cur&&playing?'<span class="eq"><i></i><i></i><i></i></span>':""}${esc(t.title)}</div>
+    <div class="meta"><div class="t">${esc(t.title)}</div>
     <div class="s">${esc(t.artist)}</div></div>
     <span class="dur">${fmt(t.duration)}</span>
     <button class="more" data-more="${esc(t.id)}">⋮</button></div>`;
+}
+function refreshPlayingRows(){
+  document.querySelectorAll("[data-play]").forEach(el=>{
+    const cur=el.dataset.play===String(currentId);
+    el.classList.toggle("playing",cur);
+  });
 }
 function listHTML(list,context){
   return list.map(t=>trackRow(t,list,context)).join("");
@@ -541,7 +547,7 @@ async function playList(list,index,context){
   queue=[...list]; queueContext=context||"";
   const t=queue[index]; if(!t)return;
   currentId=t.id; playing=true; window.__optimisticUntil=Date.now()+1800; position=0; duration=t.duration; pushRecent(t.id);
-  updatePlayerUI(); render();
+  updatePlayerUI(); refreshPlayingRows();
   if(isNative){
     try{ await Native.playQueue({tracks:queue.map(x=>({id:x.id,title:x.title,artist:x.artist,album:x.album,albumId:x.albumId,uri:x.uri})),index}); }
     catch(e){ toast("Couldn't start playback"); }
@@ -549,7 +555,7 @@ async function playList(list,index,context){
 }
 async function toggle(){
   if(!currentId)return;
-  playing=!playing; updatePlayerUI(); render();
+  playing=!playing; updatePlayerUI(); refreshPlayingRows();
   if(window.__restored&&playing){window.__restored=false;const pos=position;
     await playList(queue,queue.findIndex(t=>t.id===currentId),queueContext);
     if(pos>0){position=pos;if(isNative)await Native.seek({position:pos});updateProgress()}return}
@@ -613,7 +619,7 @@ function applyState(s,light){
   playing=s.playing?true:(Date.now()<(window.__optimisticUntil||0)?playing:false); position=s.position||0; if(s.duration)duration=s.duration;
   if(typeof s.shuffle==="boolean")shuffle=s.shuffle;
   if(typeof s.repeat==="number")repeat=s.repeat;
-  if(changed||!light){updatePlayerUI();render()} else updateProgress();
+  if(changed||!light){updatePlayerUI();refreshPlayingRows()} else updateProgress();
   $("#mini-toggle").innerHTML=playing?PAUSE_SVG:PLAY_SVG;
   $("#np-toggle").innerHTML=playing?PAUSE_SVG:PLAY_SVG;
 }
@@ -737,7 +743,7 @@ function playlistSheet(id){
     $("#pl-save").onclick=()=>{const n=$("#pl-name").value.trim();if(n){p.name=n;savePlaylists()}closeSheet();render()};
   };
 }
-function openQueuePanel(html){$("#queue-panel").innerHTML=html;$("#queue-wrap").classList.add("open");document.body.classList.add("queue-open");const cur=$("#queue-panel .row.playing");if(cur)cur.scrollIntoView({block:"center"})}
+function openQueuePanel(html){const panel=$("#queue-panel");panel.innerHTML=html;const cur=panel.querySelector(".row.playing");if(cur)cur.scrollIntoView({block:"center"});requestAnimationFrame(()=>requestAnimationFrame(()=>{$("#queue-wrap").classList.add("open");document.body.classList.add("queue-open")}))}
 function closeQueuePanel(){$("#queue-wrap").classList.remove("open");document.body.classList.remove("queue-open")}
 $("#queue-wrap").addEventListener("click",e=>{if(e.target.id==="queue-wrap")closeQueuePanel()});
 let queueEdit=false, queueSel=new Set();
@@ -837,12 +843,20 @@ $("#tabs").addEventListener("click",e=>{
 $("#btn-search").onclick=()=>{const s=$("#searchbar");s.classList.toggle("open");if(s.classList.contains("open"))$("#search-input").focus();else{query="";$("#search-input").value="";render()}};
 $("#search-input").addEventListener("input",e=>{query=e.target.value.trim();view={type:"tab"};render()});
 
-let miniDragY=null;const miniEl=$("#mini");
-miniEl.addEventListener("touchstart",e=>{miniDragY=e.touches[0].clientY},{passive:true});
-miniEl.addEventListener("touchmove",e=>{if(miniDragY==null)return;const dy=e.touches[0].clientY-miniDragY;if(dy<-40){miniDragY=null;$("#np").classList.add("open")}},{passive:true});
-miniEl.addEventListener("touchend",()=>miniDragY=null);
+let miniDragY=null,miniDragDy=0,miniDragging=false;const miniEl=$("#mini");
+miniEl.addEventListener("touchstart",e=>{miniDragY=e.target.closest(".ctl")?null:e.touches[0].clientY;miniDragDy=0;miniDragging=false},{passive:true});
+miniEl.addEventListener("touchmove",e=>{if(miniDragY==null)return;miniDragDy=e.touches[0].clientY-miniDragY;
+  if(miniDragDy<-8){const np=$("#np");if(!miniDragging){miniDragging=true;np.classList.add("open")}
+    np.style.transition="none";
+    np.style.transform=`translateY(${Math.max(0,window.innerHeight+miniDragDy)}px)`;}},{passive:true});
+miniEl.addEventListener("touchend",()=>{if(miniDragY==null)return;const np=$("#np");
+  if(miniDragging){np.style.transition="transform .38s cubic-bezier(.32,.72,0,1)";
+    if(miniDragDy<-120){np.style.transform="";setTimeout(()=>{np.style.transition=""},400)}
+    else{np.style.transform="translateY(100%)";
+      setTimeout(()=>{np.classList.remove("open");np.style.transform="";np.style.transition=""},400)}}
+  miniDragY=null;miniDragging=false;miniDragDy=0;},{passive:true});
 $("#mini").addEventListener("click",e=>{if(!e.target.closest(".ctl"))$("#np").classList.add("open")});
-$("#mini-toggle").onclick=toggle; $("#mini-next").onclick=next; $("#mini-prev").onclick=prev;
+$("#mini-toggle").onclick=e=>{e.stopPropagation();toggle()}; $("#mini-next").onclick=e=>{e.stopPropagation();next()}; $("#mini-prev").onclick=e=>{e.stopPropagation();prev()};
 
 
 // swipe down to dismiss player
@@ -885,7 +899,7 @@ seekEl.addEventListener("pointerdown",()=>seeking=true);
 seekEl.addEventListener("input",()=>{const d=duration||byId.get(currentId)?.duration||0;$("#np-pos").textContent=fmt(seekEl.value/1000*d)});
 seekEl.addEventListener("change",async()=>{
   const d=duration||byId.get(currentId)?.duration||0;
-  position=Math.round(seekEl.value/1000*d); seeking=false; updateProgress();
+  position=Math.round(seekEl.value/1000*d); seeking=false; if(playing)window.__optimisticUntil=Date.now()+1500; updateProgress();
   if(isNative) await Native.seek({position});
 });
 if(window.Capacitor?.Plugins?.App){

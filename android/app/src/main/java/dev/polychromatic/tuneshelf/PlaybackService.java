@@ -42,6 +42,7 @@ public class PlaybackService extends MediaSessionService {
         session = new MediaSession.Builder(this, player)
                 .setSessionActivity(pi)
                 .build();
+        addSession(session);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
             @Override public void onIsPlayingChanged(boolean isPlaying) { MusicPlugin.emitState(); TuneShelfWidget.refreshFromPlayer(PlaybackService.this); }
