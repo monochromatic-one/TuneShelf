@@ -999,7 +999,8 @@ $("#np-lyrics").addEventListener("click",()=>{lyricsOpen=false;$("#np-lyrics").s
 let lyricsTimer=null;
 async function lyricsSheet(){
   const t=byId.get(currentId);if(!t)return;
-  const body=$("#np-lyrics");body.textContent="Searching lyrics…";lyricsFor=t.id;
+  const body=$("#np-lyrics");body.innerHTML='<button id="lyrics-back" style="position:sticky;top:0;float:right;padding:6px 14px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button><div>Searching lyrics…</div>';lyricsFor=t.id;
+  document.getElementById("lyrics-back").onclick=e=>{e.stopPropagation();$("#np-lyrics").click()};
   const cacheKey="tuneshelf-lyrics-"+t.id;
   let data=null;
   try{data=JSON.parse(localStorage.getItem(cacheKey)||"null")}catch(e){}
@@ -1024,6 +1025,8 @@ async function lyricsSheet(){
       return m?{time:(+m[1])*60+(+m[2]),text:m[3]}:null;
     }).filter(Boolean);
     body.innerHTML=lines.map((l,i)=>`<div data-lyr="${i}" data-time="${l.time}" style="opacity:.45;transition:opacity .3s;cursor:pointer;padding:2px 0">${esc(l.text)||"&nbsp;"}</div>`).join("");
+    body.insertAdjacentHTML("afterbegin",'<button id="lyrics-back" style="position:sticky;top:0;float:right;padding:6px 14px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button>');
+    document.getElementById("lyrics-back").onclick=e=>{e.stopPropagation();$("#np-lyrics").click()};
     body.querySelectorAll("[data-lyr]").forEach(el=>el.onclick=async e=>{
       e.stopPropagation();
       const ms=Math.round(parseFloat(el.dataset.time)*1000);
@@ -1043,7 +1046,8 @@ async function lyricsSheet(){
       }
     },500);
   }else{
-    body.innerHTML=data.plainLyrics.split("\n").map(l=>`<div>${esc(l)||"&nbsp;"}</div>`).join("");
+    body.innerHTML='<button id="lyrics-back" style="position:sticky;top:0;float:right;padding:6px 14px;border-radius:999px;background:rgba(128,128,128,.25);color:inherit;font-size:13px;font-weight:600">Artwork</button>'+data.plainLyrics.split("\n").map(l=>`<div>${esc(l)||"&nbsp;"}</div>`).join("");
+    document.getElementById("lyrics-back").onclick=e=>{e.stopPropagation();$("#np-lyrics").click()};
   }
 }
 $("#np-add-btn").onclick=()=>{if(currentId)addToPlaylistSheet(currentId)};

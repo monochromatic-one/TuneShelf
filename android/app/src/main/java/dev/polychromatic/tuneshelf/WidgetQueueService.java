@@ -51,7 +51,7 @@ public class WidgetQueueService extends RemoteViewsService {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject t = arr.optJSONObject(i);
                     if (t == null) continue;
-                    songs.add(new String[]{t.optString("title", ""), t.optString("artist", "")});
+                    songs.add(new String[]{t.optString("title", ""), t.optString("artist", ""), t.optString("uri", "")});
                 }
             } catch (Exception ignored) { }
         }
@@ -73,6 +73,16 @@ public class WidgetQueueService extends RemoteViewsService {
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 title = bold;
             }
+            // Row artwork thumbnail, like Samsung's queue list.
+            try {
+                if (song.length > 2 && !song[2].isEmpty() && android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.graphics.Bitmap bmp = context.getContentResolver().loadThumbnail(
+                            android.net.Uri.parse(song[2]), new android.util.Size(96, 96), null);
+                    if (bmp != null) rv.setImageViewBitmap(R.id.widget_row_art, bmp);
+                }
+            } catch (Exception ignored) { }
+            rv.setInt(R.id.widget_row_root, "setBackgroundColor",
+                    current ? (whiteBg ? 0x22000000 : 0x33FFFFFF) : 0x00000000);
             rv.setTextViewText(R.id.widget_row_title, title);
             rv.setTextViewText(R.id.widget_row_artist, song[1]);
             rv.setTextColor(R.id.widget_row_title, text);
