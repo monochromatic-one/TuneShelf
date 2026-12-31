@@ -48,7 +48,8 @@ public class MusicPlugin extends Plugin {
 
     public static void emitState() {
         if (instance == null) return;
-        instance.notifyListeners("stateChanged", instance.stateObject());
+        instance.getActivity().runOnUiThread(() ->
+                instance.notifyListeners("stateChanged", instance.stateObject()));
     }
 
     private JSObject stateObject() {
@@ -249,40 +250,37 @@ public class MusicPlugin extends Plugin {
         }).start();
     }
 
+    private void main(Runnable r) { getActivity().runOnUiThread(r); }
+
     private ExoPlayer player() {
         PlaybackService s = PlaybackService.instance;
         return s != null ? s.player : null;
     }
 
-    @PluginMethod public void toggle(PluginCall call) {
+    @PluginMethod public void toggle(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         if (p != null) { if (p.isPlaying()) p.pause(); else p.play(); }
-        call.resolve(stateObject()); emitState();
-    }
-    @PluginMethod public void next(PluginCall call) {
+        call.resolve(stateObject()); emitState();    }); }
+    @PluginMethod public void next(PluginCall call) { main(() -> {
         ExoPlayer p = player(); if (p != null) p.seekToNextMediaItem();
-        call.resolve(stateObject());
-    }
-    @PluginMethod public void previous(PluginCall call) {
+        call.resolve(stateObject());    }); }
+    @PluginMethod public void previous(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         if (p != null) { if (p.getCurrentPosition() > 3000) p.seekTo(0); else p.seekToPreviousMediaItem(); }
-        call.resolve(stateObject());
-    }
-    @PluginMethod public void seek(PluginCall call) {
+        call.resolve(stateObject());    }); }
+    @PluginMethod public void seek(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         long pos = call.getLong("position", 0L);
         if (p != null) p.seekTo(pos);
-        call.resolve(stateObject());
-    }
-    @PluginMethod public void jumpTo(PluginCall call) {
+        call.resolve(stateObject());    }); }
+    @PluginMethod public void jumpTo(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         int index = call.getInt("index", 0);
         if (p != null) { p.seekTo(index, 0); p.play(); }
-        call.resolve(stateObject()); emitState();
-    }
+        call.resolve(stateObject()); emitState();    }); }
 
 
-    @PluginMethod public void addToQueue(PluginCall call) {
+    @PluginMethod public void addToQueue(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         JSONObject t = call.getObject("track");
         int index = call.getInt("index", 0);
@@ -301,9 +299,8 @@ public class MusicPlugin extends Plugin {
                 });
             }).start();
         }
-        call.resolve(stateObject());
-    }
-    @PluginMethod public void removeFromQueue(PluginCall call) {
+        call.resolve(stateObject());    }); }
+    @PluginMethod public void removeFromQueue(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         JSONArray arr = call.getArray("indices");
         if (p != null && arr != null) {
@@ -312,35 +309,30 @@ public class MusicPlugin extends Plugin {
                 if (idx >= 0 && idx < p.getMediaItemCount()) p.removeMediaItem(idx);
             }
         }
-        call.resolve(stateObject()); emitState();
-    }
-    @PluginMethod public void moveInQueue(PluginCall call) {
+        call.resolve(stateObject()); emitState();    }); }
+    @PluginMethod public void moveInQueue(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         int from = call.getInt("from", 0), to = call.getInt("to", 0);
         if (p != null && from >= 0 && to >= 0
                 && from < p.getMediaItemCount() && to < p.getMediaItemCount())
             p.moveMediaItem(from, to);
-        call.resolve(stateObject()); emitState();
-    }
-    @PluginMethod public void setShuffle(PluginCall call) {
+        call.resolve(stateObject()); emitState();    }); }
+    @PluginMethod public void setShuffle(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         if (p != null) p.setShuffleModeEnabled(call.getBoolean("enabled", false));
-        call.resolve(stateObject()); emitState();
-    }
-    @PluginMethod public void setRepeat(PluginCall call) {
+        call.resolve(stateObject()); emitState();    }); }
+    @PluginMethod public void setRepeat(PluginCall call) { main(() -> {
         ExoPlayer p = player();
         int mode = call.getInt("mode", 0);
         if (p != null) p.setRepeatMode(mode == 1 ? Player.REPEAT_MODE_ONE
                 : mode == 2 ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF);
-        call.resolve(stateObject()); emitState();
-    }
-    @PluginMethod public void setSleepTimer(PluginCall call) {
+        call.resolve(stateObject()); emitState();    }); }
+    @PluginMethod public void setSleepTimer(PluginCall call) { main(() -> {
         long minutes = call.getLong("minutes", 0L);
         ensureService();
         PlaybackService s = PlaybackService.instance;
         if (s != null) s.setSleepTimer(minutes * 60_000L);
-        call.resolve(stateObject());
-    }
+        call.resolve(stateObject());    }); }
 
     @PluginMethod
     public void deleteTrack(PluginCall call) {
@@ -401,5 +393,5 @@ public class MusicPlugin extends Plugin {
         call.resolve();
     }
 
-    @PluginMethod public void getState(PluginCall call) { call.resolve(stateObject()); }
+    @PluginMethod public void getState(PluginCall call) { main(() -> call.resolve(stateObject())); }
 }
