@@ -25,7 +25,12 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.CommandButton;
 import androidx.media3.session.MediaSession;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionResult;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
 import androidx.media3.session.MediaSessionService;
 
 import org.json.JSONArray;
@@ -63,6 +68,19 @@ public class PlaybackService extends MediaSessionService {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         session = new MediaSession.Builder(this, player)
                 .setSessionActivity(pi)
+                .setCallback(new MediaSession.Callback() {
+                    @Override
+                    public ListenableFuture<SessionResult> onCustomCommand(
+                            MediaSession session, MediaSession.ControllerInfo controller,
+                            SessionCommand customCommand, android.os.Bundle args) {
+                        if ("FAV".equals(customCommand.customAction)) {
+                            Intent i = new Intent(PlaybackService.this, TuneShelfWidget.class)
+                                    .setAction(TuneShelfWidget.ACTION_FAV);
+                            sendBroadcast(i);
+                        }
+                        return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+                    }
+                })
                 .build();
         addSession(session);
         player.addListener(new Player.Listener() {
@@ -243,6 +261,21 @@ public class PlaybackService extends MediaSessionService {
 
     public void updateNotification() {
         try {
+            if (session != null && player != null && player.getCurrentMediaItem() != null) {
+                boolean fav = false;
+                try {
+                    org.json.JSONArray favIds = new org.json.JSONArray(prefs().getString("favIds", "[]"));
+                    for (int i = 0; i < favIds.length(); i++) {
+                        if (player.getCurrentMediaItem().mediaId.equals(favIds.optString(i))) { fav = true; break; }
+                    }
+                } catch (Exception ignored) { }
+                CommandButton favBtn = new CommandButton.Builder()
+                        .setSessionCommand(new SessionCommand("FAV", android.os.Bundle.EMPTY))
+                        .setIconResId(fav ? R.drawable.ic_widget_fav : R.drawable.ic_widget_fav_outline)
+                        .setDisplayName(fav ? "Remove favourite" : "Add favourite")
+                        .build();
+                session.setCustomLayout(java.util.Collections.singletonList(favBtn));
+            }
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification());
         } catch (Exception ignored) { }
@@ -300,7 +333,8 @@ public class PlaybackService extends MediaSessionService {
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setOngoing(playing);
+                .setOngoing(true)
+                .setAutoCancel(false);
         if (art != null) b.setLargeIcon(art);
         b.addAction(new Notification.Action.Builder(
                 Icon.createWithResource(this, android.R.drawable.ic_media_previous),
@@ -335,21 +369,42 @@ public class PlaybackService extends MediaSessionService {
         return b.build();
     }
 
+    private Bitmap lastArt;
+    private String lastArtId = "";
+
     private Bitmap loadArtwork(MediaMetadata md) {
         try {
-            if (md.artworkData != null && md.artworkData.length > 0) {
-                return BitmapFactory.decodeByteArray(md.artworkData, 0, md.artworkData.length);
-            }
+            String id = player != null && player.getCurrentMediaItem() != null
+                    ? player.getCurrentMediaItem().mediaId : "";
+            if (lastArt != null && id.equals(lastArtId)) return lastArt;
+            Bitmap bmp = null;
             if (md.artworkUri != null) {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    return getContentResolver().loadThumbnail(md.artworkUri, new Size(256, 256), null);
+                try {
+                    android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+                    mmr.setDataSource(this, md.artworkUri);
+                    byte[] pic = mmr.getEmbeddedPicture();
+                    mmr.release();
+                    if (pic != null) bmp = BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                } catch (Exception ignored) { }
+            }
+            if (bmp == null && md.artworkData != null && md.artworkData.length > 0) {
+                bmp = BitmapFactory.decodeByteArray(md.artworkData, 0, md.artworkData.length);
+            }
+            if (bmp == null && md.artworkUri != null && Build.VERSION.SDK_INT >= 29) {
+                bmp = getContentResolver().loadThumbnail(md.artworkUri, new Size(1024, 1024), null);
+            }
+            if (bmp != null) {
+                int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (max > 1024) {
+                    float s = 1024f / max;
+                    bmp = Bitmap.createScaledBitmap(bmp,
+                            Math.round(bmp.getWidth() * s), Math.round(bmp.getHeight() * s), true);
                 }
-                try (InputStream in = getContentResolver().openInputStream(md.artworkUri)) {
-                    if (in != null) return BitmapFactory.decodeStream(in);
-                }
+                lastArt = bmp; lastArtId = id;
+                return bmp;
             }
         } catch (Exception ignored) { }
-        return null;
+        return lastArt; // keep artwork on pause / transient failures
     }
 
     public void setSleepTimer(long millis) {

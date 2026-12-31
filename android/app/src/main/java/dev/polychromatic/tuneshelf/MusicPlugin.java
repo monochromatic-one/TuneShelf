@@ -70,6 +70,21 @@ public class MusicPlugin extends Plugin {
         o.put("repeat", p.getRepeatMode()); // 0 off, 1 one, 2 all
         MediaItem item = p.getCurrentMediaItem();
         o.put("trackId", item != null ? item.mediaId : "");
+        // Actual playback order (shuffle-aware), current first.
+        try {
+            org.json.JSONArray order = new org.json.JSONArray();
+            androidx.media3.common.Timeline tl = p.getCurrentTimeline();
+            if (!tl.isEmpty()) {
+                int idx = p.getCurrentMediaItemIndex();
+                java.util.Set<Integer> seen = new java.util.HashSet<>();
+                while (idx != androidx.media3.common.C.INDEX_UNSET && seen.add(idx)) {
+                    order.put(p.getMediaItemAt(idx).mediaId);
+                    idx = tl.getNextWindowIndex(idx, p.getRepeatMode(), p.getShuffleModeEnabled());
+                    if (order.length() >= p.getMediaItemCount()) break;
+                }
+            }
+            o.put("order", order);
+        } catch (Exception ignored) { }
         return o;
     }
 
@@ -192,16 +207,38 @@ public class MusicPlugin extends Plugin {
     }
 
     private byte[] artworkBytes(Context ctx, String albumId) {
+        return artworkBytes(ctx, albumId, "");
+    }
+
+    private byte[] artworkBytes(Context ctx, String albumId, String trackUri) {
         try {
-            Uri artUri = ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/albumart"), Long.parseLong(albumId));
             Bitmap bmp = null;
-            if (Build.VERSION.SDK_INT >= 29) {
-                bmp = ctx.getContentResolver().loadThumbnail(artUri, new Size(512, 512), null);
+            // Embedded picture at full resolution first (lock screen / notification).
+            if (trackUri != null && !trackUri.isEmpty()) {
+                try {
+                    android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+                    mmr.setDataSource(ctx, Uri.parse(trackUri));
+                    byte[] pic = mmr.getEmbeddedPicture();
+                    mmr.release();
+                    if (pic != null) bmp = android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                } catch (Exception ignored) { }
+            }
+            if (bmp == null) {
+                Uri artUri = ContentUris.withAppendedId(
+                        Uri.parse("content://media/external/audio/albumart"), Long.parseLong(albumId));
+                if (Build.VERSION.SDK_INT >= 29) {
+                    bmp = ctx.getContentResolver().loadThumbnail(artUri, new Size(1024, 1024), null);
+                }
             }
             if (bmp == null) return null;
+            int max = Math.max(bmp.getWidth(), bmp.getHeight());
+            if (max > 1024) {
+                float s = 1024f / max;
+                bmp = Bitmap.createScaledBitmap(bmp,
+                        Math.round(bmp.getWidth() * s), Math.round(bmp.getHeight() * s), true);
+            }
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.JPEG, 85, bos);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos);
             return bos.toByteArray();
         } catch (Exception e) { return null; }
     }
@@ -314,7 +351,7 @@ public class MusicPlugin extends Plugin {
                         .setTitle(t.optString("title")).setArtist(t.optString("artist"))
                         .setAlbumTitle(t.optString("album"));
                 if (!t.optString("uri").isEmpty()) meta.setArtworkUri(Uri.parse(t.optString("uri")));
-                byte[] art = artworkBytes(getContext(), t.optString("albumId", "0"));
+                byte[] art = artworkBytes(getContext(), t.optString("albumId", "0"), t.optString("uri", ""));
                 if (art != null) meta.setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
                 MediaItem item = new MediaItem.Builder().setMediaId(t.optString("id"))
                         .setUri(t.optString("uri")).setMediaMetadata(meta.build()).build();
@@ -339,8 +376,24 @@ public class MusicPlugin extends Plugin {
         ExoPlayer p = player();
         int from = call.getInt("from", 0), to = call.getInt("to", 0);
         if (p != null && from >= 0 && to >= 0
-                && from < p.getMediaItemCount() && to < p.getMediaItemCount())
-            p.moveMediaItem(from, to);
+                && from < p.getMediaItemCount() && to < p.getMediaItemCount()) {
+            // Rebuild the timeline so the new order (and shuffle order)
+            // actually takes effect for what plays next.
+            java.util.List<MediaItem> items = new java.util.ArrayList<>();
+            for (int i = 0; i < p.getMediaItemCount(); i++) items.add(p.getMediaItemAt(i));
+            MediaItem moved = items.remove(from);
+            items.add(to, moved);
+            int cur = p.getCurrentMediaItemIndex();
+            String curId = p.getCurrentMediaItem() != null ? p.getCurrentMediaItem().mediaId : "";
+            for (int i = 0; i < items.size(); i++) {
+                if (items.get(i).mediaId.equals(curId)) { cur = i; break; }
+            }
+            long pos = p.getCurrentPosition();
+            boolean wasPlaying = p.isPlaying();
+            p.setMediaItems(items, cur, Math.max(0, pos));
+            p.prepare();
+            if (wasPlaying) p.play();
+        }
         call.resolve(stateObject()); emitState();    }); }
     @PluginMethod public void setShuffle(PluginCall call) { main(() -> {
         ExoPlayer p = player();

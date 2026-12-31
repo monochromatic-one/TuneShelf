@@ -176,7 +176,7 @@ public class TuneShelfWidget extends AppWidgetProvider {
                 bmp = BitmapFactory.decodeByteArray(md.artworkData, 0, md.artworkData.length);
             } else if (md.artworkUri != null) {
                 if (Build.VERSION.SDK_INT >= 29) {
-                    bmp = context.getContentResolver().loadThumbnail(md.artworkUri, new Size(256, 256), null);
+                    bmp = context.getContentResolver().loadThumbnail(md.artworkUri, new Size(512, 512), null);
                 } else {
                     try (InputStream in = context.getContentResolver().openInputStream(md.artworkUri)) {
                         if (in != null) bmp = BitmapFactory.decodeStream(in);
@@ -185,7 +185,10 @@ public class TuneShelfWidget extends AppWidgetProvider {
             }
             File f = new File(context.getFilesDir(), "widget_art.png");
             if (bmp == null) { f.delete(); return; }
-            Bitmap scaled = Bitmap.createScaledBitmap(bmp, 192, 192, true);
+            float s = 384f / Math.max(bmp.getWidth(), bmp.getHeight());
+            Bitmap scaled = s < 1 ? Bitmap.createScaledBitmap(bmp,
+                    Math.max(1, Math.round(bmp.getWidth() * s)),
+                    Math.max(1, Math.round(bmp.getHeight() * s)), true) : bmp;
             try (FileOutputStream out = new FileOutputStream(f)) {
                 scaled.compress(Bitmap.CompressFormat.PNG, 90, out);
             }
@@ -236,9 +239,13 @@ public class TuneShelfWidget extends AppWidgetProvider {
         rv.setImageViewResource(R.id.widget_prev, resId(context, "ic_widget_prev" + sfx));
         rv.setImageViewResource(R.id.widget_next, resId(context, "ic_widget_next" + sfx));
         rv.setImageViewResource(R.id.widget_shuffle, resId(context, "ic_widget_shuffle" + sfx));
-        rv.setImageViewResource(R.id.widget_repeat, resId(context, "ic_widget_repeat" + sfx));
-        rv.setInt(R.id.widget_shuffle, "setImageAlpha", sp.getBoolean("shuffle", false) ? 255 : 150);
-        rv.setInt(R.id.widget_repeat, "setImageAlpha", sp.getInt("repeat", 0) > 0 ? 255 : 150);
+        int repeatMode = sp.getInt("repeat", 0);
+        rv.setImageViewResource(R.id.widget_repeat,
+                resId(context, (repeatMode == 1 ? "ic_widget_repeat_one" : "ic_widget_repeat") + sfx));
+        rv.setInt(R.id.widget_shuffle, "setImageAlpha", sp.getBoolean("shuffle", false) ? 255 : 110);
+        rv.setInt(R.id.widget_repeat, "setImageAlpha", repeatMode > 0 ? 255 : 110);
+        rv.setInt(R.id.widget_header, "setBackgroundResource",
+                resId(context, white ? "widget_header_bg_light" : "widget_header_bg_dark"));
 
         rv.setOnClickPendingIntent(R.id.widget_toggle, actionIntent(context, ACTION_TOGGLE, 1));
         rv.setOnClickPendingIntent(R.id.widget_next, actionIntent(context, ACTION_NEXT, 2));
