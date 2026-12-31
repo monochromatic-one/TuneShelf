@@ -75,6 +75,9 @@ public class MusicPlugin extends Plugin {
     public void checkPermission(PluginCall call) {
         JSObject o = new JSObject();
         o.put("granted", hasAudioPermission());
+        String crash = getContext().getSharedPreferences("crash", Context.MODE_PRIVATE)
+                .getString("last", "");
+        o.put("crash", crash);
         call.resolve(o);
     }
 

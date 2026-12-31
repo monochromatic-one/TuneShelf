@@ -930,6 +930,7 @@ async function boot(){
   }catch(e){ $("#main").innerHTML='<div class="empty">Something went wrong loading your library.</div>'; }
 }
 async function loadLibrary(){
+  try{const cp=await Native.checkPermission();if(cp.crash){window.lastCrash=cp.crash;setTimeout(()=>toast("Last crash saved - tap Settings > About"),800)}}catch(e){}
   $("#main").innerHTML='<div class="empty">Loading your music…</div>';
   try{
     const r=await Native.getTracks();
@@ -947,7 +948,7 @@ document.getElementById("set-about")?.addEventListener("click",()=>{
   openSheet(`<div style="text-align:center;padding:10px 0 6px">
     <img class="logo-img" src="${document.querySelector('.logo-img').src}" style="width:96px;height:96px;border-radius:24px;margin-bottom:12px"><div style="font-size:26px;font-weight:800;letter-spacing:-1px">Tune<span style="color:var(--muted);font-weight:400">Shelf</span></div>
     <p style="color:var(--muted)">Version 1.0</p>
-    <p>Made by <b>polychromatic_one</b></p></div>`);
+    <p>Made by <b>polychromatic_one</b></p>${window.lastCrash?`<pre style="text-align:left;font-size:10px;white-space:pre-wrap;max-height:40dvh;overflow:auto">${window.lastCrash.replace(/</g,"&lt;")}</pre>`:""}</div>`);
 });
 // library folders
 window.allTracks=[];let excludedFolders=new Set(JSON.parse(localStorage.getItem("tuneshelf-excluded-folders")||"[]"));
